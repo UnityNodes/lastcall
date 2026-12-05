@@ -38,13 +38,12 @@ func TestPoolCannotTakeEscrowAndWinnerCannotEither(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(maker))
 	order := PlaceLimit(cross(cur), "NVDA", true, 10_000000, 500_000000, 90_000000)
 	testing.SetRealm(testing.NewUserRealm(winner))
-	pos := OpenPerp(cross(cur), "NVDA", true, 10_000000, 100_000000)
-	quote("NVDA", 200_000000)
-	ClosePerp(cross(cur), pos)
+	pos := openFilled(winner, "NVDA", true, 10_000000, 100_000000, 100_000000)
+	closeFilled(winner, pos, 200_000000)
 	testing.SetRealm(testing.NewUserRealm(lp))
 	uassert.AbortsContains(t, cur, "backing", func() { PoolWithdraw(cross(cur), shares) })
 	testing.SetRealm(testing.NewUserRealm(maker))
-	CancelLimit(cross(cur), order)
+	CancelOrder(cross(cur), order)
 	if got := BalanceUSD(maker); got != 600_000000 {
 		t.Fatalf("maker escrow not whole: %d", got)
 	}
@@ -61,14 +60,13 @@ func TestProfitComesOnlyFromFreeReserve(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(other))
 	order := PlaceLimit(cross(cur), "NVDA", true, 10_000000, 150_000000, 90_000000)
 	testing.SetRealm(testing.NewUserRealm(winner))
-	pos := OpenPerp(cross(cur), "NVDA", true, 10_000000, 100_000000)
-	quote("NVDA", 200_000000)
-	ClosePerp(cross(cur), pos)
+	pos := openFilled(winner, "NVDA", true, 10_000000, 100_000000, 100_000000)
+	closeFilled(winner, pos, 200_000000)
 	if got := BalanceUSD(winner); got != 101_000000 {
 		t.Fatalf("winner should get margin plus the free reserve, got %d", got)
 	}
 	testing.SetRealm(testing.NewUserRealm(other))
-	CancelLimit(cross(cur), order)
+	CancelOrder(cross(cur), order)
 	if got := BalanceUSD(other); got != 200_000000 {
 		t.Fatalf("escrow was spent: %d", got)
 	}
@@ -80,9 +78,12 @@ func TestSpotSellCannotSpendMargin(cur realm, t *testing.T) {
 	spot := trader(t, "sell-spot", 200_000000)
 	other := trader(t, "sell-other", 200_000000)
 	testing.SetRealm(testing.NewUserRealm(spot))
-	Buy(cross(cur), "NVDA", 1_000000)
+	buy := Buy(cross(cur), "NVDA", 1_000000)
 	testing.SetRealm(testing.NewUserRealm(other))
-	OpenPerp(cross(cur), "NVDA", true, 1_000000, 100_000000)
+	open := OpenPerp(cross(cur), "NVDA", true, 1_000000, 100_000000)
+	next("NVDA", 100_000000)
+	FillOrder(cross(cur), buy)
+	FillOrder(cross(cur), open)
 	quote("NVDA", 150_000000)
 	testing.SetRealm(testing.NewUserRealm(spot))
 	uassert.AbortsContains(t, cur, "cannot cover", func() { Sell(cross(cur), "NVDA", 1_000000) })
@@ -97,7 +98,8 @@ func TestShortLimitPaysFeeOnWhatFilled(cur realm, t *testing.T) {
 	PoolDeposit(cross(cur), 100_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
 	id := PlaceLimit(cross(cur), "NVDA", false, 10000_000000, 25000_000000, 1)
-	p := mustPerp(TriggerLimit(cross(cur), id))
+	next("NVDA", 100_000000)
+	p := mustPerp(FillOrder(cross(cur), id))
 	notional := notionalMicroUSD(100_000000, p.size)
 	fee := mulDiv(notional, perpFeeBps, bpsDenom)
 	if poolFeesAll != fee || fee < 240_000000 {
@@ -114,8 +116,8 @@ func TestLongLimitRefundsUnusedFee(cur realm, t *testing.T) {
 	u := trader(t, "refund", 1000_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
 	id := PlaceLimit(cross(cur), "NVDA", true, 10_000000, 200_000000, 100_000000)
-	quote("NVDA", 50_000000)
-	TriggerLimit(cross(cur), id)
+	next("NVDA", 50_000000)
+	FillOrder(cross(cur), id)
 	if got, want := BalanceUSD(u), int64(1000_000000-200_000000-500000); got != want {
 		t.Fatalf("balance %d want %d", got, want)
 	}
@@ -128,9 +130,10 @@ func TestLimitNeverFillsPastItsPrice(cur realm, t *testing.T) {
 	u := trader(t, "skewed", 1000_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
 	id := PlaceLimit(cross(cur), "NVDA", true, 1_000000, 20_000000, 100_000000)
-	uassert.AbortsContains(t, cur, "skew", func() { TriggerLimit(cross(cur), id) })
-	quote("NVDA", 99_000000)
-	if p := mustPerp(TriggerLimit(cross(cur), id)); p.entry > 100_000000 {
+	next("NVDA", 100_000000)
+	uassert.AbortsContains(t, cur, "skew", func() { FillOrder(cross(cur), id) })
+	next("NVDA", 99_000000)
+	if p := mustPerp(FillOrder(cross(cur), id)); p.entry > 100_000000 {
 		t.Fatalf("entry past limit: %d", p.entry)
 	}
 }
@@ -141,7 +144,8 @@ func TestSmallestLimitStillFills(cur realm, t *testing.T) {
 	u := trader(t, "tiny", 10_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
 	id := PlaceLimit(cross(cur), "NVDA", false, 100000, 1_000000, 20_000000)
-	TriggerLimit(cross(cur), id)
+	next("NVDA", 100_000000)
+	FillOrder(cross(cur), id)
 }
 
 func TestLimitNeedsAQuote(cur realm, t *testing.T) {
@@ -175,7 +179,7 @@ func TestBorrowFeeMakesPositionLiquidatable(cur realm, t *testing.T) {
 	quote("NVDA", 100_000000)
 	u := trader(t, "stale-pos", 200_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
-	id := OpenPerp(cross(cur), "NVDA", true, 10_000000, 100_000000)
+	id := openFilled(u, "NVDA", true, 10_000000, 100_000000, 100_000000)
 	if AllLiquidatable(0, 10) != "" {
 		t.Fatalf("fresh position listed")
 	}
@@ -193,23 +197,27 @@ func TestKeeperListsArePagedOverOpenItems(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(u))
 	ids := []uint64{}
 	for i := 0; i < 4; i++ {
-		id := OpenPerp(cross(cur), "NVDA", true, 1_000000, 20_000000)
+		id := openFilled(u, "NVDA", true, 1_000000, 20_000000, 100_000000)
 		SetStops(cross(cur), id, 90_000000, 0)
 		ids = append(ids, id)
 	}
-	ClosePerp(cross(cur), ids[0])
+	closeFilled(u, ids[0], 100_000000)
 	if OpenPerpCount() != 3 {
 		t.Fatalf("count %d", OpenPerpCount())
 	}
-	if n := len(strings.Split(AllStops(0, 2), ";")); n != 2 {
+	if ReadyStops(0, 10) != "" {
+		t.Fatalf("stops listed before they were reached")
+	}
+	next("NVDA", 89_000000)
+	if n := len(strings.Split(ReadyStops(0, 2), ";")); n != 2 {
 		t.Fatalf("first page %d", n)
 	}
-	if n := len(strings.Split(AllStops(2, 2), ";")); n != 1 {
+	if n := len(strings.Split(ReadyStops(2, 2), ";")); n != 1 {
 		t.Fatalf("second page %d", n)
 	}
-	PlaceLimit(cross(cur), "NVDA", true, 1_000000, 20_000000, 90_000000)
-	if LimitCount() != 1 || AllLimits(0, 10) == "" {
-		t.Fatalf("limits %d %q", LimitCount(), AllLimits(0, 10))
+	PlaceLimit(cross(cur), "NVDA", true, 1_000000, 20_000000, 80_000000)
+	if OrderCount() != 1 || OrdersOf(u) == "" || ReadyOrders(0, 10) != "" {
+		t.Fatalf("orders %d %q %q", OrderCount(), OrdersOf(u), ReadyOrders(0, 10))
 	}
 }
 
@@ -233,9 +241,9 @@ func TestStopWaitsUntilTheReserveCanPayIt(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(lp))
 	shares := PoolDeposit(cross(cur), 1000_000000)
 	testing.SetRealm(testing.NewUserRealm(winner))
-	pos := OpenPerp(cross(cur), "NVDA", true, 10_000000, 100_000000)
+	pos := openFilled(winner, "NVDA", true, 10_000000, 100_000000, 100_000000)
 	SetStops(cross(cur), pos, 0, 150_000000)
-	quote("NVDA", 150_000000)
+	next("NVDA", 150_000000)
 	testing.SetRealm(testing.NewUserRealm(lp))
 	PoolWithdraw(cross(cur), shares)
 	testing.SetRealm(testing.NewUserRealm(stranger))
@@ -258,9 +266,8 @@ func TestDepositsPauseWhilePoolIsUnderWater(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(first))
 	PoolDeposit(cross(cur), 1000_000000)
 	testing.SetRealm(testing.NewUserRealm(winner))
-	pos := OpenPerp(cross(cur), "NVDA", true, 10_000000, 100_000000)
-	quote("NVDA", 200_000000)
-	ClosePerp(cross(cur), pos)
+	pos := openFilled(winner, "NVDA", true, 10_000000, 100_000000, 100_000000)
+	closeFilled(winner, pos, 200_000000)
 	testing.SetRealm(testing.NewUserRealm(second))
 	uassert.AbortsContains(t, cur, "under water", func() { PoolDeposit(cross(cur), 1000_000000) })
 	if got := BalanceUSD(second); got != 1000_000000 {

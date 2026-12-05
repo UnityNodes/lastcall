@@ -13,8 +13,8 @@ const maxPage = 200
 var (
 	perps       = avl.NewTree()
 	ownerPerps  = avl.NewTree()
-	limits      = avl.NewTree()
-	ownerLimits = avl.NewTree()
+	orders      = avl.NewTree()
+	ownerOrders = avl.NewTree()
 )
 
 func idKey(id uint64) string { return seqid.ID(id).String() }
@@ -73,7 +73,7 @@ func joinRow(out, row string) string {
 	return out + ";" + row
 }
 
-// OpenPerpCount and LimitCount tell the keeper how many pages to read.
+// OpenPerpCount and OrderCount tell the keeper how many pages to read.
 func OpenPerpCount() int { return perps.Size() }
 
-func LimitCount() int { return limits.Size() }
+func OrderCount() int { return orders.Size() }

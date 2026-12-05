@@ -1,9 +1,9 @@
 package lastcall
 
-// Spot trading against the desk. The desk quotes the oracle price and takes a
-// fee on each side; it is the counterparty to every trade. Buys pull tUSD from
-// the user and mint sStock; sells burn sStock and pay tUSD from the desk
-// reserve, never from tUSD locked behind perp margin or limit escrow.
+// Spot trading against the desk. The desk quotes its own price and takes a fee on
+// each side; it is the counterparty to every trade. Buy and Sell are orders that
+// fill on the next price (orders.gno): a buy mints sStock, a sell pays tUSD from
+// the desk reserve, never from tUSD locked behind margin or orders.
 
 const (
 	feeBps        = 30            // 0.30% desk fee each side
@@ -26,53 +26,6 @@ func assertTradeSize(stockAmount int64) {
 	if stockAmount > maxTradeUnits {
 		panic("desk: amount above maximum (10,000 shares)")
 	}
-}
-
-// Buy mints stockAmount units (6 dp) of sTicker to the caller and charges tUSD
-// at the desk price plus fee. Caller must already hold enough tUSD.
-func Buy(cur realm, ticker string, stockAmount int64) {
-	assertTradeSize(stockAmount)
-	s := mustStock(ticker)
-	price := freshPrice(ticker)
-	notional := notionalMicroUSD(price, stockAmount)
-	cost := mulDiv(notional, bpsDenom+feeBps, bpsDenom)
-	if cost <= 0 {
-		panic("desk: trade too small")
-	}
-	buyer := cur.Previous().Address()
-	if err := usdLedger.Transfer(buyer, deskAddr, cost); err != nil {
-		panic(err.Error())
-	}
-	if err := s.ledger.Mint(buyer, stockAmount); err != nil {
-		panic(err.Error())
-	}
-	addCost(buyer, ticker, notional) // cost basis for the UI's avg entry
-	accrueFee(cost - notional)       // desk fee -> liquidity pool yield
-	emitSpot("Buy", buyer, ticker, stockAmount, price, cost)
-}
-
-// Sell burns stockAmount units of sTicker from the caller and pays tUSD at the
-// desk price minus fee, from the desk reserve.
-func Sell(cur realm, ticker string, stockAmount int64) {
-	assertTradeSize(stockAmount)
-	s := mustStock(ticker)
-	price := freshPrice(ticker)
-	notional := notionalMicroUSD(price, stockAmount)
-	proceeds := mulDiv(notional, bpsDenom-feeBps, bpsDenom)
-	if proceeds > freeReserve() {
-		panic("desk: the reserve cannot cover this sale right now")
-	}
-	seller := cur.Previous().Address()
-	heldBefore := s.token.BalanceOf(seller)
-	if err := s.ledger.Burn(seller, stockAmount); err != nil {
-		panic(err.Error())
-	}
-	if err := usdLedger.Transfer(deskAddr, seller, proceeds); err != nil {
-		panic(err.Error())
-	}
-	reduceCost(seller, ticker, stockAmount, heldBefore) // keep avg entry across sells
-	accrueFee(notional - proceeds)                      // desk fee -> liquidity pool yield
-	emitSpot("Sell", seller, ticker, stockAmount, price, proceeds)
 }
 
 // QuoteBuy / QuoteSell are read-only helpers for the UI: the tUSD cost/proceeds

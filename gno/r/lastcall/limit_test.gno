@@ -4,7 +4,7 @@ import "testing"
 
 func TestLimitReady(t *testing.T) {
 	// a long fills at or below its limit price
-	long := &limitOrder{isLong: true, limit: 150000000}
+	long := &order{isLong: true, limit: 150000000}
 	if !limitReady(long, 149000000) {
 		t.Fatal("long should trigger below the limit")
 	}
@@ -15,7 +15,7 @@ func TestLimitReady(t *testing.T) {
 		t.Fatal("long should NOT trigger above the limit")
 	}
 	// a short fills at or above its limit price
-	short := &limitOrder{isLong: false, limit: 150000000}
+	short := &order{isLong: false, limit: 150000000}
 	if !limitReady(short, 151000000) {
 		t.Fatal("short should trigger above the limit")
 	}

@@ -14,11 +14,11 @@ func TestClosedMarketCapsNewPerpsAtTwoX(cur realm, t *testing.T) {
 	marketOpen = false
 	uassert.Equal(t, "0,0,250000000000,2", OIOf("NVDA"))
 	uassert.AbortsContains(t, cur, "max leverage", func() { OpenPerp(cross(cur), "NVDA", true, 3_000000, 100_000000) })
-	id := OpenPerp(cross(cur), "NVDA", true, 2_000000, 100_000000)
-	ClosePerp(cross(cur), id)
+	id := openFilled(u, "NVDA", true, 2_000000, 100_000000, 100_000000)
+	closeFilled(u, id, 100_000000)
 	marketOpen = true
 	uassert.Equal(t, "0,0,250000000000,10", OIOf("NVDA"))
-	OpenPerp(cross(cur), "NVDA", true, 3_000000, 100_000000)
+	openFilled(u, "NVDA", true, 3_000000, 100_000000, 100_000000)
 }
 
 func TestClosedMarketKeepsLowerOverride(t *testing.T) {
@@ -38,9 +38,10 @@ func TestHighLeverageLimitWaitsForTheOpen(cur realm, t *testing.T) {
 	marketOpen = false
 	high := PlaceLimit(cross(cur), "NVDA", true, 5_000000, 100_000000, 100_000000)
 	low := PlaceLimit(cross(cur), "NVDA", true, 1_000000, 100_000000, 100_000000)
-	uassert.AbortsContains(t, cur, "waits for the open", func() { TriggerLimit(cross(cur), high) })
-	TriggerLimit(cross(cur), low)
+	next("NVDA", 100_000000)
+	uassert.AbortsContains(t, cur, "waits for the open", func() { FillOrder(cross(cur), high) })
+	FillOrder(cross(cur), low)
 	marketOpen = true
-	pid := TriggerLimit(cross(cur), high)
+	pid := FillOrder(cross(cur), high)
 	uassert.Equal(t, int64(5_000000), mustPerp(pid).size)
 }

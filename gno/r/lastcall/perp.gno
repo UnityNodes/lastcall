@@ -36,6 +36,9 @@ type perp struct {
 	openTime   int64 // block time at open (unix seconds), for the borrow fee
 	stopLoss   int64 // optional stop-loss trigger, micro-USD/share (0 = unset)
 	takeProfit int64 // optional take-profit trigger, micro-USD/share (0 = unset)
+	stopsAt    int64 // when the stops were last set; they trigger only on a later price
+	closeSize  int64 // size of a requested close, 0 for all of it
+	closeAt    int64 // when a close was requested, 0 when none is waiting
 }
 
 var nextPerpID uint64
@@ -101,27 +104,9 @@ func assertMargin(margin int64) {
 	}
 }
 
-// OpenPerp opens a long or short on `ticker` of `size` stock units (6 dp), backed
-// by `margin` tUSD micro pulled from the caller (plus the open fee). Market order.
-func OpenPerp(cur realm, ticker string, isLong bool, size int64, margin int64) uint64 {
-	_ = mustStock(ticker) // only real markets
-	assertPerpSize(size)
-	assertMargin(margin)
-	price := freshPrice(ticker)
-	notional := notionalMicroUSD(price, size)
-	fee := mulDiv(notional, perpFeeBps, bpsDenom)
-	owner := cur.Previous().Address()
-	if err := usdLedger.Transfer(owner, deskAddr, margin+fee); err != nil {
-		panic(err.Error())
-	}
-	return openPositionCore(owner, ticker, isLong, size, margin, price, fee)
-}
-
 // openPositionCore validates and creates a perp, assuming `margin`+`fee` tUSD are
-// ALREADY in the desk reserve (pulled from the owner by the caller) and not
-// locked. Shared by
-// market opens (OpenPerp) and limit-order execution (TriggerLimit). A panic here
-// reverts the whole tx, including the funds pull, so nothing is stranded.
+// ALREADY in the desk reserve and not locked. Called when a perp order fills
+// (FillOrder). A panic here reverts the whole tx, so nothing is stranded.
 func openPositionCore(owner address, ticker string, isLong bool, size, margin, price, fee int64) uint64 {
 	assertPerpSize(size)
 	notional := notionalMicroUSD(price, size)
@@ -153,27 +138,72 @@ func openPositionCore(owner address, ticker string, isLong bool, size, margin, p
 	return id
 }
 
-// ClosePerp closes the caller's own position at the current mark and settles.
-func ClosePerp(cur realm, id uint64) {
-	p := mustPerp(id)
-	if p.owner != cur.Previous().Address() {
-		panic("desk: not your position")
-	}
-	settlePerp(p, freshPrice(p.ticker), "close")
-}
+// ClosePerp asks to close the caller's whole position. It closes on the first
+// price observed after the request (FillClose).
+func ClosePerp(cur realm, id uint64) { requestClose(cur.Previous().Address(), id, 0) }
 
-// ClosePartial closes `closeSize` units (6 dp) of the caller's own position at the
-// current mark, leaving the rest open. Always allowed, even when the market is
-// closed. closeSize == the full size behaves like ClosePerp.
+// ClosePartial asks to close `closeSize` units (6 dp) of the caller's position on
+// the first price observed after the request. Allowed while the market is closed.
 func ClosePartial(cur realm, id uint64, closeSize int64) {
-	p := mustPerp(id)
-	if p.owner != cur.Previous().Address() {
-		panic("desk: not your position")
-	}
-	if closeSize <= 0 || closeSize > p.size {
+	if closeSize <= 0 {
 		panic("desk: invalid close size")
 	}
-	closePortion(p, closeSize, freshPrice(p.ticker), "partial")
+	requestClose(cur.Previous().Address(), id, closeSize)
+}
+
+func requestClose(owner address, id uint64, size int64) {
+	p := mustPerp(id)
+	if p.owner != owner {
+		panic("desk: not your position")
+	}
+	if size > p.size {
+		panic("desk: invalid close size")
+	}
+	if p.closeAt > 0 && time.Now().Unix()-p.closeAt <= orderTTL {
+		panic("desk: a close is already waiting for the next price")
+	}
+	if size == p.size {
+		size = 0
+	}
+	p.closeSize, p.closeAt = size, time.Now().Unix()
+	emitPerp("CloseRequest", p, "size", num(closingSize(p)))
+}
+
+func closingSize(p *perp) int64 {
+	if p.closeAt == 0 {
+		return 0
+	}
+	if p.closeSize == 0 || p.closeSize > p.size {
+		return p.size
+	}
+	return p.closeSize
+}
+
+// FillClose closes a requested position on the first price observed after the
+// request, or drops a request that waited longer than orderTTL. Permissionless.
+func FillClose(cur realm, id uint64) { fillClose(id) }
+
+func fillClose(id uint64) {
+	p := mustPerp(id)
+	if p.closeAt == 0 {
+		panic("desk: no close requested")
+	}
+	if time.Now().Unix()-p.closeAt > orderTTL {
+		p.closeSize, p.closeAt = 0, 0
+		emitPerp("CloseExpire", p)
+		return
+	}
+	if !pricedAfter(p.ticker, p.closeAt) {
+		panic("desk: the close waits for the next price")
+	}
+	mark := freshPrice(p.ticker)
+	size := closingSize(p)
+	p.closeSize, p.closeAt = 0, 0
+	if size == p.size {
+		settlePerp(p, mark, "close")
+		return
+	}
+	closePortion(p, size, mark, "partial")
 }
 
 // Liquidate closes an underwater position. Permissionless: anyone (the desk's
@@ -273,16 +303,16 @@ func settlePerp(p *perp, mark int64, kind string) { closePortion(p, p.size, mark
 // --- reads for the UI ---
 
 // PerpsOf returns the caller's open positions, one per line, fields comma-
-// separated: id,ticker,L|S,size,entry,margin,mark,pnl,liq,stopLoss,takeProfit.
+// separated: id,ticker,L|S,size,entry,margin,mark,pnl,liq,stopLoss,takeProfit,closing.
 // Money and size are integers at 6 dp; mark/pnl/liq are computed live. Stop prices
-// are 0 when unset. Empty string if none.
+// are 0 when unset; closing is the size of a close waiting for the next price.
 func PerpsOf(owner address) string {
 	out := ""
 	eachOwned(ownerPerps, owner, func(item any) {
 		p := item.(*perp)
 		mark, _ := GetPrice(p.ticker)
-		out = joinRow(out, ufmt.Sprintf("%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d",
-			p.id, p.ticker, sideOf(p.isLong), p.size, p.entry, p.margin, mark, perpPnL(p, mark), liqPrice(p), p.stopLoss, p.takeProfit))
+		out = joinRow(out, ufmt.Sprintf("%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+			p.id, p.ticker, sideOf(p.isLong), p.size, p.entry, p.margin, mark, perpPnL(p, mark), liqPrice(p), p.stopLoss, p.takeProfit, closingSize(p)))
 	})
 	return out
 }
@@ -297,6 +327,23 @@ func AllLiquidatable(offset, count int) string {
 			return
 		}
 		if mark, _ := GetPrice(p.ticker); liquidatable(p, mark) {
+			out = joinRow(out, ufmt.Sprintf("%d", p.id))
+		}
+	})
+	return out
+}
+
+// ReadyCloses lists, within one page of open positions, the ids FillClose would
+// act on now, ';'-joined, for the keeper.
+func ReadyCloses(offset, count int) string {
+	out := ""
+	now := time.Now().Unix()
+	eachPage(perps, offset, count, func(item any) {
+		p := item.(*perp)
+		if p.closeAt == 0 {
+			return
+		}
+		if now-p.closeAt > orderTTL || (pricedAfter(p.ticker, p.closeAt) && IsFresh(p.ticker)) {
 			out = joinRow(out, ufmt.Sprintf("%d", p.id))
 		}
 	})

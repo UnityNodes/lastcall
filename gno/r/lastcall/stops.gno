@@ -1,10 +1,9 @@
 package lastcall
 
 // Stop-loss / take-profit for open perps. A stop is an instruction attached to a
-// position: close it at the current mark once the oracle price crosses the trigger.
-// Like limit orders, execution is permissionless (TriggerStop) — the price bot acts
-// as the keeper and anyone may trigger a position whose stop has been reached. The
-// close settles exactly like a normal close (same fees, same payout).
+// position: close it at the desk price once that price crosses the trigger. Like
+// orders, a stop acts only on a price observed after it was set, and execution is
+// permissionless (TriggerStop). The close settles like a normal close.
 
 import (
 	"time"
@@ -44,9 +43,21 @@ func SetStops(cur realm, id uint64, stopLoss, takeProfit int64) {
 	if p.owner != cur.Previous().Address() {
 		panic("desk: not your position")
 	}
+	if stopFillable(p) {
+		panic("desk: your stop has been reached, it closes at this price")
+	}
 	validateStops(p, stopLoss, takeProfit)
 	p.stopLoss = stopLoss
 	p.takeProfit = takeProfit
+	p.stopsAt = time.Now().Unix()
+}
+
+func stopFillable(p *perp) bool {
+	if (p.stopLoss == 0 && p.takeProfit == 0) || !pricedAfter(p.ticker, p.stopsAt) || !IsFresh(p.ticker) {
+		return false
+	}
+	mark, _ := GetPrice(p.ticker)
+	return stopReady(p, mark)
 }
 
 // stopReady reports whether a position's stop-loss or take-profit has been reached at
@@ -78,6 +89,9 @@ func TriggerStop(cur realm, id uint64) {
 	if p.stopLoss == 0 && p.takeProfit == 0 {
 		panic("desk: no stop set")
 	}
+	if !pricedAfter(p.ticker, p.stopsAt) {
+		panic("desk: the stop waits for a price after it was set")
+	}
 	mark := freshPrice(p.ticker)
 	if !stopReady(p, mark) {
 		panic("desk: stop not reached")
@@ -92,19 +106,14 @@ func TriggerStop(cur realm, id uint64) {
 
 // --- reads ---
 
-// AllStops lists, within one page of open positions, those with a stop set, for
-// the keeper to scan, ';'-joined, fields comma-separated:
-// id,ticker,L|S,stopLoss,takeProfit,mark. The keeper triggers the ones whose
-// condition holds.
-func AllStops(offset, count int) string {
+// ReadyStops lists, within one page of open positions, the ids whose stop
+// TriggerStop would act on now, ';'-joined, for the keeper.
+func ReadyStops(offset, count int) string {
 	out := ""
 	eachPage(perps, offset, count, func(item any) {
-		p := item.(*perp)
-		if p.stopLoss == 0 && p.takeProfit == 0 {
-			return
+		if p := item.(*perp); stopFillable(p) {
+			out = joinRow(out, ufmt.Sprintf("%d", p.id))
 		}
-		mark, _ := GetPrice(p.ticker)
-		out = joinRow(out, ufmt.Sprintf("%d,%s,%s,%d,%d,%d", p.id, p.ticker, sideOf(p.isLong), p.stopLoss, p.takeProfit, mark))
 	})
 	return out
 }

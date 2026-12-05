@@ -34,9 +34,14 @@ func emitPerpClose(p *perp, kind string, size, mark, payout int64) {
 		"size", num(size), "price", num(mark), "usd", num(payout), "kind", kind)
 }
 
-func emitLimit(kind string, o *limitOrder, extra ...string) {
-	attrs := []string{"owner", o.owner.String(), "id", ref(o.id), "ticker", o.ticker, "side", sideOf(o.isLong),
+func emitOrder(kind string, o *order, extra ...string) {
+	attrs := []string{"owner", o.owner.String(), "id", ref(o.id), "kind", o.kind, "ticker", o.ticker, "side", sideOf(o.isLong),
 		"size", num(o.size), "price", num(o.limit), "margin", num(o.margin)}
+	chain.Emit(kind, append(attrs, extra...)...)
+}
+
+func emitPerp(kind string, p *perp, extra ...string) {
+	attrs := []string{"owner", p.owner.String(), "id", ref(p.id), "ticker", p.ticker, "side", sideOf(p.isLong)}
 	chain.Emit(kind, append(attrs, extra...)...)
 }
 

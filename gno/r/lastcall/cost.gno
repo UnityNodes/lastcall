@@ -21,6 +21,8 @@ func addCost(owner address, ticker string, paid int64) {
 	spotCost[costKey{owner, ticker}] += paid
 }
 
+func costOf(owner address, ticker string) int64 { return spotCost[costKey{owner, ticker}] }
+
 // reduceCost removes the cost of `sold` units from a holder whose balance BEFORE the
 // sale was `heldBefore`, keeping the average per-share cost unchanged.
 func reduceCost(owner address, ticker string, sold, heldBefore int64) {

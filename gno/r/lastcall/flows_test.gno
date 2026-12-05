@@ -13,8 +13,8 @@ import (
 func reset() {
 	poolShares, poolAssets, poolFeesAll = 0, 0, 0
 	poolBals = map[address]int64{}
-	perps, limits = avl.NewTree(), avl.NewTree()
-	ownerPerps, ownerLimits = avl.NewTree(), avl.NewTree()
+	perps, orders = avl.NewTree(), avl.NewTree()
+	ownerPerps, ownerOrders = avl.NewTree(), avl.NewTree()
 	pendingFees, streamAt, streamEnd, lockedUSD = 0, 0, 0, 0
 	if held := usd.BalanceOf(deskAddr); held > 0 {
 		usdLedger.Burn(deskAddr, held)
@@ -22,11 +22,38 @@ func reset() {
 	spotCost = map[costKey]int64{}
 	oiLong, oiShort = map[string]int64{}, map[string]int64{}
 	prices = map[string]Price{}
+	submitted = map[string]map[address]Price{}
+	openVotes = map[address]bool{}
+	updaters, quorum = []address{admin}, 1
+	nextOrderID, nextPerpID = 0, 0
 	marketOpen = true
 }
 
 func quote(ticker string, value int64) {
 	prices[ticker] = Price{Value: value, ObservedAt: time.Now().Unix()}
+}
+
+func next(ticker string, value int64) {
+	testing.SkipHeights(1)
+	quote(ticker, value)
+}
+
+func openFilled(owner address, ticker string, isLong bool, size, margin, price int64) uint64 {
+	id := openMarket(owner, ticker, isLong, size, margin)
+	next(ticker, price)
+	return fillOrder(id)
+}
+
+func closeFilled(owner address, id uint64, price int64) {
+	requestClose(owner, id, 0)
+	next(mustPerp(id).ticker, price)
+	fillClose(id)
+}
+
+func keeper(name string) address {
+	k := testutils.TestAddress(name)
+	updaters = []address{k}
+	return k
 }
 
 func trader(t *testing.T, name string, usdAmt int64) address {
@@ -68,8 +95,12 @@ func TestLargeSpotPositionKeepsAverageEntry(cur realm, t *testing.T) {
 	u := trader(t, "whale", 200000_000000)
 	usdLedger.Mint(deskAddr, 1000000_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
-	Buy(cross(cur), "NVDA", 800_000000)
-	Sell(cross(cur), "NVDA", 400_000000)
+	buy := Buy(cross(cur), "NVDA", 800_000000)
+	next("NVDA", 190_000000)
+	FillOrder(cross(cur), buy)
+	sell := Sell(cross(cur), "NVDA", 400_000000)
+	next("NVDA", 190_000000)
+	FillOrder(cross(cur), sell)
 	if got := AvgEntry("NVDA", u); got != 190_000000 {
 		t.Fatalf("avg entry after half sell: got %d", got)
 	}
@@ -80,8 +111,11 @@ func TestStalePriceBlocksValueMoves(cur realm, t *testing.T) {
 	quote("NVDA", 190_000000)
 	u := trader(t, "stale", 5000_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
-	Buy(cross(cur), "NVDA", 2_000000)
-	id := OpenPerp(cross(cur), "NVDA", true, 1_000000, 100_000000)
+	buy := Buy(cross(cur), "NVDA", 2_000000)
+	open := OpenPerp(cross(cur), "NVDA", true, 1_000000, 100_000000)
+	next("NVDA", 190_000000)
+	FillOrder(cross(cur), buy)
+	id := FillOrder(cross(cur), open)
 	testing.SkipHeights(maxPriceAge/5 + 10)
 	if IsFresh("NVDA") {
 		t.Fatalf("price should be stale")
@@ -89,14 +123,14 @@ func TestStalePriceBlocksValueMoves(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur, "stale", func() { Buy(cross(cur), "NVDA", 1_000000) })
 	uassert.AbortsContains(t, cur, "stale", func() { Sell(cross(cur), "NVDA", 1_000000) })
 	uassert.AbortsContains(t, cur, "stale", func() { OpenPerp(cross(cur), "NVDA", true, 1_000000, 100_000000) })
-	uassert.AbortsContains(t, cur, "stale", func() { ClosePerp(cross(cur), id) })
-	uassert.AbortsContains(t, cur, "stale", func() { ClosePartial(cross(cur), id, 500000) })
+	ClosePerp(cross(cur), id)
+	uassert.AbortsContains(t, cur, "next price", func() { FillClose(cross(cur), id) })
 }
 
 func TestSetPricesRejectsBadQuotes(cur realm, t *testing.T) {
 	reset()
-	updater = testutils.TestAddress("keeper")
-	testing.SetRealm(testing.NewUserRealm(updater))
+	k := keeper("keeper")
+	testing.SetRealm(testing.NewUserRealm(k))
 	now := time.Now().Unix()
 	SetPrices(cross(cur), "NVDA:190000000", now)
 	uassert.AbortsContains(t, cur, "older", func() { SetPrices(cross(cur), "NVDA:190000000", now-1) })
@@ -114,10 +148,14 @@ func TestSkewNeverPaysToTrade(cur realm, t *testing.T) {
 	usdLedger.Mint(deskAddr, 1000000_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
 	before := BalanceUSD(u)
-	id := OpenPerp(cross(cur), "MSFT", false, 500_000000, 10000_000000)
+	order := OpenPerp(cross(cur), "MSFT", false, 500_000000, 10000_000000)
+	next("MSFT", 100_000000)
+	id := FillOrder(cross(cur), order)
 	ClosePerp(cross(cur), id)
+	next("MSFT", 100_000000)
+	FillClose(cross(cur), id)
 	if after := BalanceUSD(u); after >= before {
-		t.Fatalf("instant round trip made money: %d -> %d", before, after)
+		t.Fatalf("round trip made money: %d -> %d", before, after)
 	}
 }
 
@@ -127,9 +165,8 @@ func TestShortLimitAtMaxLeverageStillFills(cur realm, t *testing.T) {
 	u := trader(t, "limit", 1000_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
 	id := PlaceLimit(cross(cur), "NVDA", false, 1_000000, 11_000000, 110_000000)
-	quote("NVDA", 111_000000)
-	pid := TriggerLimit(cross(cur), id)
-	p := mustPerp(pid)
+	next("NVDA", 111_000000)
+	p := mustPerp(FillOrder(cross(cur), id))
 	if n := notionalMicroUSD(111_000000, p.size); n > p.margin*maxLeverage || n < p.margin*maxLeverage-200 {
 		t.Fatalf("notional at fill %d vs cap %d", n, p.margin*maxLeverage)
 	}
@@ -141,8 +178,8 @@ func TestFarLimitCannotBuyExtraLeverage(cur realm, t *testing.T) {
 	u := trader(t, "cheat", 1000_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
 	id := PlaceLimit(cross(cur), "NVDA", false, 1000_000000, 10_000000, 100000)
-	pid := TriggerLimit(cross(cur), id)
-	p := mustPerp(pid)
+	next("NVDA", 100_000000)
+	p := mustPerp(FillOrder(cross(cur), id))
 	if n := notionalMicroUSD(100_000000, p.size); n > p.margin*maxLeverage {
 		t.Fatalf("filled over max leverage: %d", n)
 	}
@@ -153,7 +190,9 @@ func TestLiquidatableListDrivesKeeper(cur realm, t *testing.T) {
 	quote("AAPL", 100_000000)
 	u := trader(t, "liq", 1000_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
-	id := OpenPerp(cross(cur), "AAPL", true, 10_000000, 100_000000)
+	order := OpenPerp(cross(cur), "AAPL", true, 10_000000, 100_000000)
+	next("AAPL", 100_000000)
+	id := FillOrder(cross(cur), order)
 	if got := AllLiquidatable(0, 100); got != "" {
 		t.Fatalf("healthy position listed: %q", got)
 	}
@@ -178,8 +217,8 @@ func TestOversizeMarginRejected(cur realm, t *testing.T) {
 
 func TestSetPricesBatch(cur realm, t *testing.T) {
 	reset()
-	updater = testutils.TestAddress("keeper")
-	testing.SetRealm(testing.NewUserRealm(updater))
+	k := keeper("keeper")
+	testing.SetRealm(testing.NewUserRealm(k))
 	now := time.Now().Unix()
 	SetPrices(cross(cur), "NVDA:190000000,AAPL:270000000", now)
 	if v, at := GetPrice("AAPL"); v != 270000000 || at != now {
@@ -199,7 +238,9 @@ func TestPoolOnlyCreditedCollectedFees(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(lp))
 	PoolDeposit(cross(cur), 100_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
-	id := OpenPerp(cross(cur), "AAPL", true, 10_000000, 100_000000)
+	order := OpenPerp(cross(cur), "AAPL", true, 10_000000, 100_000000)
+	next("AAPL", 100_000000)
+	id := FillOrder(cross(cur), order)
 	before := poolFeesAll
 	quote("AAPL", 50_000000)
 	Liquidate(cross(cur), id)
