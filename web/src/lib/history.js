@@ -3,7 +3,9 @@
 
 const MICRO = 1_000_000;
 const SIDE = { L: 'long', S: 'short' };
-const CLOSE = { close: 'Close', partial: 'Partial close', stop: 'Stop', liquidate: 'Liquidated' };
+const CLOSE = { close: 'Close', partial: 'Partial close', stop: 'Stop', liquidate: 'Liquidated', delever: 'Cut to 2×' };
+const ORDER = { market: (e) => `${SIDE[e.side]} ${e.ticker}`, limit: (e) => `limit ${SIDE[e.side]} ${e.ticker}`, buy: (e) => `buy s${e.ticker}`, sell: (e) => `sell s${e.ticker}` };
+const orderName = (ev) => (ORDER[ev.kind] || (() => ev.ticker))(ev);
 
 const amount = (raw) => Number(raw || 0) / MICRO;
 const shares = (raw) => amount(raw).toLocaleString('en-US', { maximumFractionDigits: 3 });
@@ -21,10 +23,13 @@ export function describe(ev) {
     case 'Buy': return { action: `Buy s${ev.ticker}`, detail: at, usd: -amount(ev.usd) };
     case 'Sell': return { action: `Sell s${ev.ticker}`, detail: at, usd: amount(ev.usd) };
     case 'PerpOpen': return { action: `Open ${SIDE[ev.side]} ${ev.ticker} #${ev.id}`, detail: `${at} · margin ${dollars(ev.margin)}`, usd: -amount(ev.margin) };
-    case 'PerpClose': return { action: `${CLOSE[ev.kind] || 'Close'} ${SIDE[ev.side]} ${ev.ticker} #${ev.id}`, detail: at, usd: amount(ev.usd) };
-    case 'LimitPlace': return { action: `Limit ${SIDE[ev.side]} ${ev.ticker} #${ev.id}`, detail: `${at} · margin ${dollars(ev.margin)}`, usd: null };
-    case 'LimitCancel': return { action: `Cancel limit #${ev.id}`, detail: `${ev.ticker} ${SIDE[ev.side]}`, usd: null };
-    case 'LimitFill': return { action: `Limit #${ev.id} filled`, detail: `position #${ev.position}`, usd: null };
+    case 'PerpClose': return { action: `${CLOSE[ev.kind] || 'Close'} ${SIDE[ev.side]} ${ev.ticker} #${ev.id}`, detail: ev.kind === 'delever' ? `${at} · ${dollars(ev.usd)} kept as margin` : at, usd: ev.kind === 'delever' ? null : amount(ev.usd) };
+    case 'OrderPlace': return { action: `Order #${ev.id}: ${orderName(ev)}`, detail: ev.kind === 'limit' ? `${at} · margin ${dollars(ev.margin)}` : `${shares(ev.size)} · next price, worst ${dollars(ev.price)}`, usd: null };
+    case 'OrderFill': return { action: `Order #${ev.id} filled`, detail: ev.position ? `at ${dollars(ev.fill)} · position #${ev.position}` : `at ${dollars(ev.fill)}`, usd: null };
+    case 'OrderRefund': return { action: `Order #${ev.id} ${ev.reason === 'cancel' ? 'cancelled' : 'refunded'}`, detail: ev.reason === 'cancel' ? orderName(ev) : `${orderName(ev)} · ${ev.reason}`, usd: null };
+    case 'CloseRequest': return { action: `Close requested ${SIDE[ev.side]} ${ev.ticker} #${ev.id}`, detail: `${shares(ev.size)} on the next price`, usd: null };
+    case 'CloseExpire': return { action: `Close request expired #${ev.id}`, detail: `${ev.ticker} ${SIDE[ev.side]}`, usd: null };
+    case 'MarginAdd': return { action: `Add margin #${ev.id}`, detail: `${ev.ticker} ${SIDE[ev.side]} · margin ${dollars(ev.margin)}`, usd: -amount(ev.usd) };
     case 'PoolDeposit': return { action: 'Pool deposit', detail: `${shares(ev.shares)} shares`, usd: -amount(ev.usd) };
     case 'PoolWithdraw': return { action: 'Pool withdrawal', detail: `${shares(ev.shares)} shares`, usd: amount(ev.usd) };
     default: return { action: ev.type, detail: '', usd: null };

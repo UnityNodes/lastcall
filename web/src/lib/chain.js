@@ -7,7 +7,7 @@ import { deskEvents } from "./history.js";
 export const NET = {
   rpc: import.meta.env.VITE_RPC || "https://rpc.onyx.testnets.gno.land",
   chainId: "onyx-1",
-  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v3",
+  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v4",
   indexer: import.meta.env.VITE_INDEXER || "https://indexer.onyx.testnets.gno.land/graphql/query",
   gnoweb: "https://onyx.testnets.gno.land",
   faucet: "https://faucet.gno.land",
@@ -171,13 +171,16 @@ export async function call(func, args, onStep) {
   return res?.data?.hash || res?.data?.tx_hash || null;
 }
 
+/** Spot buy: locks the cost at up to BAND above the price now and fills on the next price. */
 export const buy = (ticker, shares, onStep) => call("Buy", [ticker, String(Math.round(shares * MICRO))], onStep);
 export const sell = (ticker, shares, onStep) => call("Sell", [ticker, String(Math.round(shares * MICRO))], onStep);
 export const faucet = (onStep) => call("FaucetUSD", [], onStep);
 
 /* ---------------- perps ---------------- */
 // Desk-counterparty perps: isolated margin in tUSD, mark = reference price, no funding.
-export const PERP = { feeBps: 10, feeRate: 0.001, maxLeverage: 10, maintRate: 0.1 };
+export const PERP = { feeBps: 10, feeRate: 0.001, maxLeverage: 10, maintRate: 0.1, closedLeverage: 2 };
+/** A market order, buy or sell fills on the next desk price if it is at most this much worse. */
+export const BAND = 0.02;
 
 // qeval returns strings wrapped as (" ... " string); pull the quoted payload out.
 const unquote = (s) => { const m = (s || "").match(/"([\s\S]*)"/); return m ? m[1] : ""; };
@@ -187,7 +190,7 @@ export async function readPerps(addr) {
   const str = unquote(await qeval(`PerpsOf("${addr}")`));
   if (!str) return [];
   return str.split(";").map((line) => {
-    const [id, ticker, side, size, entry, margin, mark, pnl, liq, sl, tp] = line.split(",");
+    const [id, ticker, side, size, entry, margin, mark, pnl, liq, sl, tp, closing] = line.split(",");
     const m = MARKETS.find((x) => x.ticker === ticker);
     return {
       id: Number(id), ticker, name: m ? m.name : ticker, symbol: symbolOf(ticker),
@@ -200,6 +203,7 @@ export async function readPerps(addr) {
       liq: Number(liq) / MICRO,
       stopLoss: Number(sl || 0) / MICRO,     // 0 = unset
       takeProfit: Number(tp || 0) / MICRO,   // 0 = unset
+      closing: Number(closing || 0) / MICRO, // size of a close waiting for the next price
     };
   });
 }
@@ -222,39 +226,44 @@ export const openPerp = (ticker, isLong, shares, marginUsd, onStep) =>
   call("OpenPerp", [ticker, isLong ? "true" : "false", String(Math.round(shares * MICRO)), String(Math.round(marginUsd * MICRO))], onStep);
 export const closePerp = (id, onStep) => call("ClosePerp", [String(id)], onStep);
 export const closePerpPart = (id, shares, onStep) => call("ClosePartial", [String(id), String(Math.round(shares * MICRO))], onStep);
+export const addMargin = (id, usd, onStep) => call("AddMargin", [String(id), String(Math.round(usd * MICRO))], onStep);
 
-/* ---------------- limit orders ---------------- */
-// A limit queues an open: lock margin+fee now, open the perp when the oracle price
-// reaches the limit (long: at/below, short: at/above). The price bot is the keeper.
+/* ---------------- orders ---------------- */
+// Every trade is an order that fills on the first desk price observed after it.
+// A limit waits for its price (long: at/below, short: at/above) and can be cancelled.
 export const placeLimit = (ticker, isLong, shares, marginUsd, limitPrice, onStep) =>
   call("PlaceLimit", [ticker, isLong ? "true" : "false", String(Math.round(shares * MICRO)), String(Math.round(marginUsd * MICRO)), String(Math.round(limitPrice * MICRO))], onStep);
-export const cancelLimit = (id, onStep) => call("CancelLimit", [String(id)], onStep);
-/** Pending limit orders for an address. */
-export async function limitsOf(addr) {
-  const str = unquote(await safe(qeval(`LimitsOf("${addr}")`)));
+export const cancelOrder = (id, onStep) => call("CancelOrder", [String(id)], onStep);
+/** Pending orders for an address: market and limit perps, spot buys and sells. */
+export async function ordersOf(addr) {
+  const str = unquote(await safe(qeval(`OrdersOf("${addr}")`)));
   if (!str) return [];
   return str.split(";").map((line) => {
-    const [id, ticker, side, size, margin, limit, mark] = line.split(",");
+    const [id, kind, ticker, side, size, margin, limit, mark, placedAt] = line.split(",");
     const m = MARKETS.find((x) => x.ticker === ticker);
     return {
-      id: Number(id), ticker, name: m ? m.name : ticker, symbol: symbolOf(ticker),
+      id: Number(id), kind, ticker, name: m ? m.name : ticker, symbol: symbolOf(ticker),
       isLong: side === "L", shares: Number(size) / MICRO, margin: Number(margin) / MICRO,
-      limit: Number(limit) / MICRO, mark: Number(mark) / MICRO,
+      limit: Number(limit) / MICRO, mark: Number(mark) / MICRO, placedAt: Number(placedAt),
     };
   });
 }
+/** "pending", "filled", "filled:<position id>", "refunded:<reason>" or "unknown". */
+export async function orderStatus(id) {
+  return unquote(await qeval(`OrderStatus(${Number(id)})`)) || "unknown";
+}
 
-/** Whether the US stock market is open, as last pushed by the keeper. While it is closed new perps are capped at 2×. */
+/** Whether a quorum of price updaters say the US market is open. While it is closed new perps are capped at 2× and positions above 2× are cut to it. */
 export async function marketOpen() {
   const s = await qeval("IsMarketOpen()");
   return /\btrue\b/.test(s);
 }
 
-/** The desk's admin, price updater and reserve account, read from the realm. */
+/** The desk's admin, price updaters (and how many must agree) and reserve account, read from the realm. */
 export async function deskKeys() {
-  const addr = async (fn) => (await qeval(`${fn}()`)).match(/g1[0-9a-z]{38}/)?.[0] || null;
-  const [admin, updater, reserve] = await Promise.all([addr("Admin"), addr("Updater"), addr("DeskAddress")]);
-  return { admin, updater, reserve };
+  const addrs = async (fn) => (await qeval(`${fn}()`)).match(/g1[0-9a-z]{38}/g) || [];
+  const [[admin], updaters, [reserve], quorum] = await Promise.all([addrs("Admin"), addrs("Updaters"), addrs("DeskAddress"), qeval("Quorum()").then(firstInt)]);
+  return { admin: admin || null, updaters, quorum, reserve: reserve || null };
 }
 
 /** Open-interest state for a market: long/short notional (tUSD), per-side cap, max leverage. */
@@ -321,6 +330,11 @@ export const niceError = (e) => {
   const m = e?.message || String(e);
   if (/rejected|denied|cancel/i.test(m)) return "You cancelled in Adena";
   if (/stale|last call/i.test(m)) return "Last call has passed: the price feed is quiet, trading resumes with the next quote";
+  if (/already waiting/i.test(m)) return "A close for this position is already waiting for the next price";
+  if (/cannot be cancelled now/i.test(m)) return "This order fills at the current price, it cannot be cancelled now";
+  if (/fills or is refunded/i.test(m)) return "Market orders fill or are refunded on the next price";
+  if (/has been reached/i.test(m)) return "Your stop has been reached and closes at this price";
+  if (/market is open/i.test(m)) return "The market is open, positions are only cut while it is closed";
   if (/no price/i.test(m)) return "No price for this market yet";
   if (/cannot cover/i.test(m)) return "The desk reserve cannot cover this sale right now";
   if (/backing open positions/i.test(m)) return "That part of the reserve is backing open positions, withdraw less";

@@ -3,7 +3,7 @@
 // Every read/write is a real on-chain call through chain.js.
 import {
   MARKETS, markets, balanceUSD, stockBalance, reserveUSD, positions,
-  quote, buy, sell, marketOpen, avgEntry, wallet, onWallet, gnowebUrl, niceError,
+  quote, buy, sell, marketOpen, avgEntry, ordersOf, BAND, wallet, onWallet, gnowebUrl, niceError,
 } from './lib/chain.js';
 import { runLastCall, lastCallPassed } from './lib/lastcall.js';
 import { mountHeader, toast, openConnect } from './lib/header.js';
@@ -28,6 +28,7 @@ const st = {
   shares: {},
   reserve: null,
   positions: [],
+  pending: [],
   avg: 0,        // avg entry price (USD/share) for the current ticker
   open: true,
   quoted: null,
@@ -66,14 +67,15 @@ async function loadMarkets() {
   renderBar(); renderMarkets(); renderTicket();
 }
 async function loadAccount() {
-  if (!wallet.address) { st.cash = null; st.shares = {}; st.positions = []; }
+  if (!wallet.address) { st.cash = null; st.shares = {}; st.positions = []; st.pending = []; }
   else {
-    const [cash, pos, ...bals] = await Promise.all([
+    const [cash, pos, ords, ...bals] = await Promise.all([
       balanceUSD(wallet.address),
       positions(wallet.address),
+      ordersOf(wallet.address),
       ...MARKETS.map((m) => stockBalance(m.ticker, wallet.address)),
     ]);
-    st.cash = cash; st.positions = pos;
+    st.cash = cash; st.positions = pos; st.pending = ords.filter((o) => o.kind === 'buy' || o.kind === 'sell');
     st.shares = Object.fromEntries(MARKETS.map((m, i) => [m.ticker, bals[i]]));
   }
   renderBar(); renderMarkets(); renderBottom(); renderTicket();
@@ -155,7 +157,7 @@ function maxSpot() {
   const m = mk();
   if (st.side === 'sell') return Math.min(MAXQ, Math.floor((st.shares[st.tk] || 0) * 1000) / 1000);
   if (st.cash == null || !m.ref) return MAXQ;
-  return Math.min(MAXQ, Math.floor((st.cash / (m.ref * (1 + FEE))) * 1000) / 1000);
+  return Math.min(MAXQ, Math.floor((st.cash / (m.ref * (1 + BAND) * (1 + FEE))) * 1000) / 1000);
 }
 
 function renderTicket() {
@@ -179,14 +181,17 @@ function renderTicket() {
   const est = refVal == null ? null : st.side === 'buy' ? refVal * (1 + FEE) : refVal * (1 - FEE);
   const amt = q != null ? q : est;
   const rows = [
-    ['big', st.side === 'buy' ? 'You pay' : 'You receive', `${money(amt)} <small>tUSD</small>`],
+    ['big', st.side === 'buy' ? 'You pay about' : 'You receive about', `${money(amt)} <small>tUSD</small>`],
     ['', 'Reference value', money(refVal)],
+    ['', 'Fills', `next price, at most ${BAND * 100}% ${st.side === 'buy' ? 'above' : 'below'}`],
+    st.side === 'buy' ? ['', 'Held until it fills', money(refVal == null ? null : refVal * (1 + BAND) * (1 + FEE))] : ['', 'Shares held until it fills', `${shr(st.size)} ${sym()}`],
     ['', 'Fee', '0.30% · included'],
   ];
   $('#rows').innerHTML = rows.map(([cl, k, v]) => `<div class="r ${cl}"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
-  $('#notes').innerHTML = st.side === 'sell'
-    ? `<div class="warnbox"><i>i</i><span>Selling burns ${sym()} and pays tUSD from the desk reserve at the live reference price.</span></div>`
-    : `<div class="warnbox"><i>i</i><span>Buying mints ${sym()} to your wallet and sends tUSD to the desk. Sell any time at the reference price.</span></div>`;
+  const waiting = st.pending.length ? `<div class="warnbox"><i>i</i><span>${st.pending.length === 1 ? 'One order is' : `${st.pending.length} orders are`} waiting for the next price.</span></div>` : '';
+  $('#notes').innerHTML = waiting + (st.side === 'sell'
+    ? `<div class="warnbox"><i>i</i><span>The order fills on the next desk price, so nobody trades on a price they already know. Your ${sym()} are held until then; if the price falls more than ${BAND * 100}% they come back.</span></div>`
+    : `<div class="warnbox"><i>i</i><span>The order fills on the next desk price, so nobody trades on a price they already know. tUSD for up to ${BAND * 100}% above the price now is held and the rest comes back when it fills.</span></div>`);
   $('#qline').innerHTML = st.quoting ? '<span>getting desk price…</span><span>Desk price</span>'
     : q != null ? '<span>exact desk price</span><span>Desk price</span>' : '<span>estimate · get firm price</span><span>Desk price</span>';
   setCta();
@@ -203,7 +208,7 @@ function setCta(label, lock) {
   if (!(st.size >= MIN)) { cta.textContent = `Min ${MIN} ${sym()}`; cta.disabled = true; return; }
   if (st.size > MAXQ) { cta.textContent = `Max ${MAXQ} per trade`; cta.disabled = true; return; }
   if (st.side === 'sell' && st.size > (st.shares[st.tk] || 0) + 1e-9) { cta.textContent = `Not enough ${sym()}`; cta.disabled = true; return; }
-  const est = st.size * m.ref * (1 + FEE);
+  const est = st.size * m.ref * (1 + BAND) * (1 + FEE);
   if (st.side === 'buy' && st.cash != null && est > st.cash + 1e-9) { cta.textContent = 'Not enough tUSD'; cta.disabled = true; return; }
   cta.textContent = `${st.side === 'buy' ? 'Buy' : 'Sell'} ${shr(st.size)} ${sym()}`;
   cta.disabled = st.busy;
@@ -246,7 +251,7 @@ $('#cta').onclick = async () => {
   try {
     const fn = st.side === 'buy' ? buy : sell;
     await fn(st.tk, st.size, step);
-    toast(`${st.side === 'buy' ? 'Bought' : 'Sold'} ${shr(st.size)} ${sym()}`, 'ok', gnowebUrl());
+    toast(`Order placed: ${st.side} ${shr(st.size)} ${sym()} fills on the next price, about a minute`, 'ok', gnowebUrl());
     st.busy = false; st.quoted = null;
     await Promise.all([loadAccount(), loadReserve(), loadMarkets()]);
     scheduleQuote();
@@ -288,4 +293,5 @@ function renderInfo() {
   setInterval(() => loadMarkets().catch(() => {}), 15000);
   setInterval(() => { loadReserve().catch(() => {}); loadMarket().catch(() => {}); }, 20000);
   setInterval(() => { if (wallet.address) loadAccount().catch(() => {}); }, 12000);
+  setInterval(() => { if (wallet.address && st.pending.length) loadAccount().catch(() => {}); }, 4000);
 })();

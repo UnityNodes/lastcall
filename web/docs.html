@@ -51,12 +51,12 @@
         <ul>
           <li><b>Buy.</b> tUSD moves from your wallet to the desk, and the desk mints the stock token to you.</li>
           <li><b>Sell.</b> The desk burns your stock token and pays tUSD from its reserve.</li>
-          <li><b>Reference price.</b> One price per market, set by the desk's updater. It is the mid used for both buying and selling.</li>
+          <li><b>Reference price.</b> One price per market: the median of the price updaters that agree within 1%. It is the mid used for both buying and selling.</li>
         </ul>
       </section>
       <section id="trade"><h2>Trade</h2>
         <p>On <a href="trade.html">Trade</a>, pick a market and a side, then type a size in shares. The ticket reads the exact tUSD figure straight from the desk — what you pay to buy, or receive to sell — including the fee.</p>
-        <p>Press <b>Buy</b> or <b>Sell</b> and confirm once in Adena. Settlement is one onchain call: the tokens move in the same block. There is no expiry and nothing to exercise — sell back to the desk whenever you like.</p>
+        <p>Press <b>Buy</b> or <b>Sell</b> and confirm once in Adena. That places an order; it fills on the <b>next desk price</b>, about a minute later, so nobody can trade on a price they already know to be old. A buy holds tUSD for up to 2% above the price now and returns the rest when it fills; if the next price is more than 2% worse, or none comes within 15 minutes, the order is refunded in full. There is no expiry on the tokens and nothing to exercise — sell back to the desk whenever you like.</p>
       </section>
       <section id="fees"><h2>Fees</h2>
         <p><b>0.30%</b> is charged on each side and is already included in the price you see before you confirm. Buying adds the fee on top of the reference value; selling takes it out of the proceeds.</p>
@@ -67,7 +67,8 @@
         <p>These are test tokens on a testnet. They are not shares, give no rights in any company, and have no real value. The desk holds their admin roles.</p>
       </section>
       <section id="perps"><h2>Perps</h2>
-        <p>Perpetual stock positions are live: go <b>long or short</b> with isolated tUSD margin, up to <b>10×</b> leverage (<b>2×</b> while the US market is closed). The desk is the counterparty and the mark is the reference price, so there is no order book. A <b>0.10%</b> fee applies on open and on close, and a <b>10%/yr borrow fee</b> accrues to the pool while the position is open.</p>
+        <p>Perpetual stock positions are live: go <b>long or short</b> with isolated tUSD margin, up to <b>10×</b> leverage (<b>2×</b> while the US market is closed). The desk is the counterparty and the mark is the reference price, so there is no order book. Opening and closing are orders that fill on the next desk price, like spot. A <b>0.10%</b> fee applies on open and on close, and a <b>10%/yr borrow fee</b> accrues to the pool while the position is open.</p>
+        <p><b>Last call.</b> When the US market closes, any position above 2× is cut to 2× at the closing price: the cut part settles like a close and what it returns stays in the position as margin. Add margin before the close to keep the full size. This is what stops an equal long and short from farming a weekend gap.</p>
         <p>Close any time (whole or partial) to settle margin plus profit, minus loss and fees. Attach a <b>stop-loss</b> and <b>take-profit</b> — drag them on the chart or type the price — and the desk keeper closes the position for you when the mark crosses. A position whose equity, after the borrow fee, falls to <b>10%</b> of its margin can be liquidated by anyone. Place a <b>limit order</b> to open at a price you pick; the keeper fills it when the mark reaches that price. The open fee is settled on what actually fills, and an order never fills at an entry worse than your limit.</p>
       </section>
       <section id="earn"><h2>Earn</h2>
@@ -75,13 +76,14 @@
       </section>
       <section id="know"><h2>Good to know</h2>
         <ul>
-          <li>Outside US market hours the reference price is the last close. The desk keeps trading on it, but new perps are capped at 2× and limit orders above 2× wait for the open, because the price can gap when the market reopens. The ten minute limit measures the age of the keeper's push, not of the exchange trade.</li>
-          <li>The other side of every trade is the desk. The reference price is pushed by the keeper, so you are trusting that key for prices. It is a separate key from the admin: it can set prices and the market flag, but cannot move funds or change roles. Both are listed under Contracts. The keeper pushes a price only when Yahoo and Nasdaq agree within 2%. If a quote is older than ten minutes the realm refuses every trade that moves value, including closes.</li>
+          <li>Outside US market hours the reference price is the last close. The desk keeps trading on it, but new perps are capped at 2×, positions above 2× are cut to it and limit orders above 2× wait for the open, because the price can gap when the market reopens. The ten minute limit measures the age of the price, not of the exchange trade.</li>
+          <li>Prices come from several updater keys, each fetching Yahoo and Nasdaq on its own. A price forms only when enough of them (the quorum, listed under Contracts) quote within two minutes and within 1% of their median; a quote far from the others is left out, so one key can delay a price but cannot set it alone or push it outside that 1% band. Updaters cannot move funds or change roles, and the market counts as open only when a quorum says so. If a price is older than ten minutes the realm refuses every trade that moves value.</li>
+          <li>Every trade fills on a price observed after it was placed. Orders are filled by the keeper right after each price, and anyone can fill a ready order. A limit can be cancelled until its price is reached; a market order fills or is refunded on the next price.</li>
           <li>Margin and limit escrow are locked and can always be returned to their owner. Profit, spot sales and pool withdrawals are paid only from the rest of the reserve; if that is too small, a winning perp closed by its owner pays the margin plus what is free, and a take-profit waits until it can be paid in full.</li>
-          <li>Margin is isolated and there is no funding, so an equal long and short gains from a large jump between two quotes: the losing side stops at its margin. The reserve carries that gap risk.</li>
+          <li>Margin is isolated and there is no funding, so an equal long and short gains from a jump larger than its leverage allows. Through the close every position is at most 2×, so that takes a 50% gap; during the session a 10× pair needs a 10% jump within one minute.</li>
           <li>Payouts come from the desk's tUSD reserve, seeded by the admin with test funds. Your stock tokens live in your wallet, not in an escrow.</li>
           <li>The site reads prices, balances and the reserve straight from the Onyx RPC, and your trade history from the public Onyx indexer. The only server it calls is the optional try-without-a-wallet demo.</li>
-          <li>Every trade emits an onchain event (Buy, Sell, PerpOpen, PerpClose, LimitPlace, LimitCancel, LimitFill, PoolDeposit, PoolWithdraw), so any indexer or agent can rebuild an account's history.</li>
+          <li>Every step emits an onchain event (OrderPlace, OrderFill, OrderRefund, Buy, Sell, PerpOpen, CloseRequest, PerpClose, MarginAdd, PoolDeposit, PoolWithdraw), so any indexer or agent can rebuild an account's history. <code>OrderStatus(id)</code> tells how an order ended.</li>
           <li>Trading fees go to the liquidity pool. Trader wins and losses settle against the reserve and do not change the pool share price.</li>
         </ul>
       </section>

@@ -4,7 +4,7 @@
 // real on-chain call through chain.js. Spot lives on trade.html.
 import {
   MARKETS, markets, balanceUSD, reserveUSD, freeReserveUSD, perps, openPerp, closePerp, closePerpPart, oi, marketOpen,
-  placeLimit, cancelLimit, limitsOf, setStops, PERP,
+  placeLimit, cancelOrder, ordersOf, setStops, addMargin, PERP, BAND,
   wallet, onWallet, gnowebUrl, niceError,
 } from './lib/chain.js';
 import { runLastCall, lastCallPassed } from './lib/lastcall.js';
@@ -35,7 +35,7 @@ const st = {
   open: true,
   otype: 'market',   // 'market' | 'limit'
   limitPrice: 0,
-  limits: [],        // pending limit orders
+  orders: [],        // pending perp orders: market ones wait for the next price, limits for theirs
   busy: false,
 };
 const mk = () => st.mkts.find((m) => m.ticker === st.tk) || { ticker: st.tk, name: st.tk, symbol: 's' + st.tk, ref: null };
@@ -58,10 +58,10 @@ async function loadMarkets() {
   renderBar(); renderTicket();
 }
 async function loadAccount() {
-  if (!wallet.address) { st.cash = null; st.perps = []; st.limits = []; }
+  if (!wallet.address) { st.cash = null; st.perps = []; st.orders = []; }
   else {
-    const [cash, pps, lims] = await Promise.all([balanceUSD(wallet.address), perps(wallet.address), limitsOf(wallet.address)]);
-    st.cash = cash; st.perps = pps; st.limits = lims;
+    const [cash, pps, ords] = await Promise.all([balanceUSD(wallet.address), perps(wallet.address), ordersOf(wallet.address)]);
+    st.cash = cash; st.perps = pps; st.orders = ords.filter((o) => o.kind === 'market' || o.kind === 'limit');
   }
   renderBar(); renderPositions(); renderTicket();
 }
@@ -130,23 +130,28 @@ function renderPositions() {
       st.perps.map((p) => {
         const atRisk = p.isLong ? p.mark <= p.liq : p.mark >= p.liq;
         const roi = p.margin ? (p.pnl / p.margin) * 100 : null;
+        const lev = p.margin ? (p.shares * p.mark) / p.margin : 0;
+        const cut = lev > PERP.closedLeverage + 1e-9 ? ` <span class="chip warn" title="At the close this position is cut to ${PERP.closedLeverage}× unless you add margin">${lev.toFixed(1)}×</span>` : '';
+        const actions = p.closing > 0
+          ? `<span class="chip">Closing ${shr(p.closing)} on the next price</span>`
+          : `<button class="sbtn mini" data-margin="${p.id}" title="Add margin">+ Margin</button><button class="sbtn mini" data-part="${p.id}" data-f="0.25">25%</button><button class="sbtn mini" data-part="${p.id}" data-f="0.5">50%</button><button class="sbtn" data-close="${p.id}">Close</button>`;
         return `<tr><td><b>${esc(p.symbol)}</b></td>
           <td><span class="chip ${p.isLong ? 'open' : 'warn'}">${p.isLong ? 'Long' : 'Short'}</span></td>
           <td class="num">${shr(p.shares)}</td><td class="num">${money(p.entry)}</td><td class="num">${money(p.mark)}</td>
-          <td class="num ${atRisk ? 'neg' : ''}">${money(p.liq)}</td><td class="num">${money(p.margin)}</td>
+          <td class="num ${atRisk ? 'neg' : ''}">${money(p.liq)}</td><td class="num">${money(p.margin)}${cut}</td>
           <td class="num ${p.pnl >= 0 ? 'pos' : 'neg'}">${signedMoney(p.pnl)} <span class="faint">${pct(roi)}</span></td>
           <td>${stopsCell(p)}</td>
-          <td><div class="pclose"><button class="sbtn mini" data-part="${p.id}" data-f="0.25">25%</button><button class="sbtn mini" data-part="${p.id}" data-f="0.5">50%</button><button class="sbtn" data-close="${p.id}">Close</button></div></td></tr>`;
+          <td><div class="pclose">${actions}</div></td></tr>`;
       }).join('')
     }</tbody></table>`;
   }
-  if (st.limits.length) {
+  if (st.orders.length) {
     html += `<div class="ordhd">Open orders</div><table class="ptab"><thead><tr>
-        <th>Market</th><th>Side</th><th class="num">Size</th><th class="num">Limit</th><th class="num">Mark</th><th class="num">Margin</th><th></th></tr></thead><tbody>${
-      st.limits.map((o) => `<tr><td><b>${esc(o.symbol)}</b></td>
+        <th>Market</th><th>Side</th><th class="num">Size</th><th class="num">Price</th><th class="num">Mark</th><th class="num">Margin</th><th></th></tr></thead><tbody>${
+      st.orders.map((o) => `<tr><td><b>${esc(o.symbol)}</b></td>
         <td><span class="chip ${o.isLong ? 'open' : 'warn'}">${o.isLong ? 'Long' : 'Short'}</span></td>
-        <td class="num">${shr(o.shares)}</td><td class="num">${money(o.limit)}</td><td class="num">${money(o.mark)}</td><td class="num">${money(o.margin)}</td>
-        <td><button class="sbtn" data-cancel="${o.id}">Cancel</button></td></tr>`).join('')
+        <td class="num">${shr(o.shares)}</td><td class="num">${o.kind === 'limit' ? money(o.limit) : `next, ${o.isLong ? '≤' : '≥'} ${money(o.limit)}`}</td><td class="num">${money(o.mark)}</td><td class="num">${money(o.margin)}</td>
+        <td>${o.kind === 'limit' ? `<button class="sbtn" data-cancel="${o.id}">Cancel</button>` : '<span class="chip">Filling</span>'}</td></tr>`).join('')
     }</tbody></table>`;
   }
   pane.innerHTML = html;
@@ -154,7 +159,7 @@ function renderPositions() {
     const pos = st.perps.find((x) => x.id === +b.dataset.close); if (!pos) return;
     b.disabled = true; b.textContent = 'Closing…';
     if (!await agreesToPayout(pos.pnl)) { b.disabled = false; b.textContent = 'Close'; return; }
-    try { await closePerp(+b.dataset.close); toast('Position closed', 'ok', gnowebUrl()); await Promise.all([loadAccount(), loadReserve()]); }
+    try { await closePerp(+b.dataset.close); toast('Close requested: it settles on the next price', 'ok', gnowebUrl()); await Promise.all([loadAccount(), loadReserve()]); }
     catch (e) { toast(niceError(e), 'err'); b.disabled = false; b.textContent = 'Close'; }
   }));
   pane.querySelectorAll('[data-part]').forEach((b) => (b.onclick = async () => {
@@ -163,13 +168,24 @@ function renderPositions() {
     const sz = Math.min(pos.shares, Math.max(MIN, Math.floor(pos.shares * f * 1000) / 1000));
     b.disabled = true; const lbl = b.textContent; b.textContent = '…';
     if (!await agreesToPayout(pos.pnl * (sz / pos.shares))) { b.disabled = false; b.textContent = lbl; return; }
-    try { await closePerpPart(id, sz); toast(`Closed ${Math.round(f * 100)}% of #${id}`, 'ok', gnowebUrl()); await Promise.all([loadAccount(), loadReserve()]); }
+    try { await closePerpPart(id, sz); toast(`Closing ${Math.round(f * 100)}% of #${id} on the next price`, 'ok', gnowebUrl()); await Promise.all([loadAccount(), loadReserve()]); }
     catch (e) { toast(niceError(e), 'err'); b.disabled = false; b.textContent = lbl; }
   }));
   pane.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = async () => {
     b.disabled = true; b.textContent = 'Cancelling…';
-    try { await cancelLimit(+b.dataset.cancel); toast('Order cancelled', 'ok', gnowebUrl()); await Promise.all([loadAccount(), loadReserve()]); }
+    try { await cancelOrder(+b.dataset.cancel); toast('Order cancelled', 'ok', gnowebUrl()); await Promise.all([loadAccount(), loadReserve()]); }
     catch (e) { toast(niceError(e), 'err'); b.disabled = false; b.textContent = 'Cancel'; }
+  }));
+  pane.querySelectorAll('[data-margin]').forEach((b) => (b.onclick = async () => {
+    const id = +b.dataset.margin;
+    const pos = st.perps.find((x) => x.id === id); if (!pos) return;
+    const need = Math.max(0, (pos.shares * pos.mark) / PERP.closedLeverage - pos.margin);
+    const raw = prompt(`Add tUSD margin to #${id}. ${need > 0 ? `${money(need)} keeps it at ${PERP.closedLeverage}× through the close.` : ''}`, need > 0 ? need.toFixed(2) : '');
+    const usd = parseFloat(String(raw ?? '').replace(',', '.'));
+    if (!(usd > 0)) return;
+    b.disabled = true;
+    try { await addMargin(id, usd); toast(`Added ${money(usd)} margin to #${id}`, 'ok', gnowebUrl()); await loadAccount(); }
+    catch (e) { toast(niceError(e), 'err'); b.disabled = false; }
   }));
   pane.querySelectorAll('[data-setstops]').forEach((b) => (b.onclick = async () => {
     const id = +b.dataset.setstops;
@@ -196,8 +212,8 @@ function drawPosLines() {
     lines.push({ price: p.entry, color: cvar('--ink-2'), style: 0, title: `Entry · ${p.isLong ? 'Long' : 'Short'}` });
     if (p.liq > 0) lines.push({ price: p.liq, color: cvar('--neg'), style: 2, title: 'Liquidation' });
   }
-  for (const o of st.limits) {
-    if (o.ticker !== st.tk) continue;
+  for (const o of st.orders) {
+    if (o.ticker !== st.tk || o.kind !== 'limit') continue;
     lines.push({ price: o.limit, color: cvar('--ink-3'), style: 1, title: `Limit · ${o.isLong ? 'Long' : 'Short'}` });
   }
   chart.setLines(lines);
@@ -322,7 +338,8 @@ function renderTicket() {
       + (wallet.address ? ` · ${money(st.cash)} tUSD free` : '');
     rows = [
       ['big', 'Margin', `${money(margin)} <small>tUSD</small>`],
-      ['', 'Entry', money(entry)],
+      ['', 'Fills', `next price, at most ${BAND * 100}% ${isLong() ? 'above' : 'below'}`],
+      ['', 'Est. entry', money(entry)],
       ['', 'Price impact', `${impBps >= 0 ? '+' : '−'}${Math.abs(impBps / 100).toFixed(3)}%`],
       ['', 'Liq. price', money(liq)],
       ['', 'Notional', money(notional)],
@@ -331,7 +348,9 @@ function renderTicket() {
     ];
   }
   $('#rows').innerHTML = rows.map(([cl, k, v]) => `<div class="r ${cl}"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
-  const closed = st.open ? '' : `<div class="warnbox"><i>!</i><span>US market closed: new perps are capped at ${st.oi.maxLev}× until the open, because the price can gap when it reopens. ${lim ? 'A limit order above that fills after the open.' : 'Closing works as usual; the mark is the last close.'}</span></div>`;
+  const closed = st.open
+    ? (st.lev > PERP.closedLeverage ? `<div class="warnbox"><i>!</i><span>Last call: when the US market closes, positions above ${PERP.closedLeverage}× are cut to ${PERP.closedLeverage}×, because the price can gap before it reopens. Add margin before the close to keep the full size.</span></div>` : '')
+    : `<div class="warnbox"><i>!</i><span>US market closed: new perps are capped at ${st.oi.maxLev}× until the open and positions above it are cut to it, because the price can gap when it reopens. ${lim ? 'A limit order above that fills after the open.' : 'Closing works as usual; the mark is the last close.'}</span></div>`;
   $('#notes').innerHTML = closed + `<div class="warnbox"><i>!</i><span>Isolated margin. If ${st.tk} ${isLong() ? 'falls' : 'rises'} to the liq. price you lose this margin. No funding; a 10%/yr borrow fee accrues to the pool while the position is open.</span></div>`;
   $('#qline').innerHTML = `<span>${st.lev}× ${st.side}${lim ? ' · limit' : ''}</span><span>Desk perp</span>`;
   setCta();
@@ -384,7 +403,7 @@ $('#cta').onclick = async () => {
       toast(`Limit placed: ${st.side} ${shr(st.size)} ${sym()} @ ${money(st.limitPrice)}`, 'ok', gnowebUrl());
     } else {
       await openPerp(st.tk, isLong(), st.size, (st.size * mk().ref) / st.lev, step);
-      toast(`Opened ${st.lev}× ${st.side} ${shr(st.size)} ${sym()}`, 'ok', gnowebUrl());
+      toast(`Order placed: ${st.lev}× ${st.side} ${shr(st.size)} ${sym()} fills on the next price, about a minute`, 'ok', gnowebUrl());
     }
     st.busy = false;
     await Promise.all([loadAccount(), loadReserve(), loadMarkets()]);
@@ -398,8 +417,9 @@ function renderInfo() {
   const m = mk();
   const rows = [
     ['Product', `${sym()} perp · isolated margin`],
-    ['Mark', `${m.ticker} reference (desk-set)`],
-    ['Leverage', `up to ${st.oi.maxLev}×`],
+    ['Mark', `${m.ticker}: median of the price updaters`],
+    ['Fills', `on the next price, within ${BAND * 100}%`],
+    ['Leverage', `up to ${st.oi.maxLev}×, ${PERP.closedLeverage}× through the close`],
     ['Funding', 'none (mark = index)'],
     ['Liquidation', 'at 10% maintenance margin'],
     ['Trade fee', '0.10% of notional each side'],
@@ -427,4 +447,5 @@ function renderInfo() {
   setInterval(() => loadMarkets().catch(() => {}), 15000);
   setInterval(() => { loadReserve().catch(() => {}); loadChg().catch(() => {}); loadMarket().catch(() => {}); }, 20000);
   setInterval(() => { if (wallet.address) loadAccount().catch(() => {}); }, 12000);
+  setInterval(() => { if (wallet.address && (st.orders.some((o) => o.kind === 'market') || st.perps.some((p) => p.closing > 0))) loadAccount().catch(() => {}); }, 4000);
 })();

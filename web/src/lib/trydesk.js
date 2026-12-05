@@ -1,4 +1,4 @@
-import { wallet, onWallet, readPerps, gnowebUrl, symbolOf } from './chain.js';
+import { wallet, onWallet, readPerps, orderStatus, gnowebUrl, symbolOf } from './chain.js';
 import { money, esc } from './format.js';
 
 const STORE = 'lastcall.try';
@@ -23,12 +23,19 @@ export async function mountTry(root, getTicker) {
 
   const view = () => {
     if (busy) return `<p class="tryline">${busy}</p>`;
+    if (trade && !trade.id) {
+      const side = trade.side === 'long' ? 'long' : 'short';
+      return `<p class="tryhead">Demo wallet placed a ${demo.leverage}× ${side} on ${esc(symbolOf(trade.ticker))} · order #${Number(trade.order)}</p>
+        <p class="tryline">It fills on the next desk price, about a minute. Nobody can trade on a price they already know.</p>
+        <p class="tryline">${receipt(trade)}</p>`;
+    }
     if (trade) {
       const side = trade.side === 'long' ? 'long' : 'short';
-      return `<p class="tryhead">Demo wallet opened a ${demo.leverage}× ${side} on ${esc(symbolOf(trade.ticker))} · position #${Number(trade.id)}</p>
+      const closing = live?.closing > 0 || trade.closeHeight;
+      return `<p class="tryhead">Demo wallet holds a ${demo.leverage}× ${side} on ${esc(symbolOf(trade.ticker))} · position #${Number(trade.id)}</p>
         <p class="tryline">${live ? `entry ${money(live.entry)} · mark ${money(live.mark)} · P&amp;L <b class="${live.pnl >= 0 ? 'pos' : 'neg'}">${money(live.pnl)}</b>` : 'reading the position from the chain…'}</p>
         <p class="tryline">${receipt(trade)}</p>
-        <button type="button" class="trybtn" data-act="close">Close it now</button>
+        ${closing ? '<p class="tryline">Closing on the next desk price…</p>' : '<button type="button" class="trybtn" data-act="close">Close it now</button>'}
         <p class="tryline">It closes by itself after ${Math.round(trade.closesInSec / 60)} minutes.</p>`;
     }
     return `<p class="tryhead">${closed ? 'Closed on chain' : 'No wallet? Make one real trade'}</p>
@@ -43,10 +50,22 @@ export async function mountTry(root, getTicker) {
 
   const refresh = async () => {
     if (!trade || busy) return;
+    if (!trade.id) {
+      const status = await orderStatus(trade.order);
+      const pid = status.match(/^filled:(\d+)$/)?.[1];
+      if (pid) { trade = { ...trade, id: Number(pid), seenAt: Date.now() }; keep(trade); }
+      else if (status.startsWith('refunded')) { error = `The price moved past the order's 2% band before it filled, so nothing was spent.`; trade = null; keep(null); }
+      else if (status === 'unknown' && Date.now() - (trade.seenAt ?? 0) > SETTLE_MS) { trade = null; keep(null); }
+      render();
+      if (!trade?.id) return;
+    }
     const list = await readPerps(demo.address);
     const mine = list.find((p) => p.id === trade.id);
     if (mine) live = mine;
-    else if (live || Date.now() - (trade.seenAt ?? 0) > SETTLE_MS) { trade = null; live = null; keep(null); }
+    else if (live || Date.now() - (trade.seenAt ?? 0) > SETTLE_MS) {
+      if (trade.closeHeight) closed = { height: trade.closeHeight, hash: trade.closeHash };
+      trade = null; live = null; keep(null);
+    }
     render();
   };
 
@@ -63,15 +82,15 @@ export async function mountTry(root, getTicker) {
     const act = ev.target.closest('[data-act]')?.dataset.act;
     if (!act || busy) return;
     if (act === 'close') {
-      run('Closing on Onyx…', async () => { closed = await api('/api/try/close', { id: trade.id, key: trade.key }); trade = null; live = null; keep(null); });
+      run('Asking Onyx to close…', async () => { const r = await api('/api/try/close', { id: trade.id, key: trade.key }); trade = { ...trade, closeHeight: r.height, closeHash: r.hash }; keep(trade); });
     } else {
-      run('Sending to Onyx, a few seconds…', async () => { trade = { ...await api('/api/try', { ticker: getTicker(), side: act }), seenAt: Date.now() }; closed = null; live = null; keep(trade); });
+      run('Sending the order to Onyx, a few seconds…', async () => { trade = { ...await api('/api/try', { ticker: getTicker(), side: act }), seenAt: Date.now() }; closed = null; live = null; keep(trade); });
     }
   };
 
   onWallet(render);
   render();
   refresh().catch(() => {});
-  setInterval(() => refresh().catch(() => {}), 10000);
+  setInterval(() => refresh().catch(() => {}), 5000);
   if (location.hash === '#try') root.scrollIntoView({ block: 'center' });
 }

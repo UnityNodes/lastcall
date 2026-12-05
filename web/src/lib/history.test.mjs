@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deskEvents, describe } from './history.js';
 
-const DESK = 'gno.land/r/x/lastcall/v3';
+const DESK = 'gno.land/r/x/lastcall/v4';
 const ME = 'g1me';
 const ev = (type, pkg, attrs) => ({ type, pkg_path: pkg, attrs: Object.entries(attrs).map(([key, value]) => ({ key, value })) });
 
@@ -25,5 +25,18 @@ test('spends on a buy and a deposit, receives on a sale', () => {
   assert.equal(describe({ type: 'Buy', ticker: 'NVDA', size: '1000000', price: '1000000', usd: '1003000' }).usd, -1.003);
   assert.equal(describe({ type: 'PoolDeposit', usd: '5000000', shares: '5000000' }).usd, -5);
   assert.equal(describe({ type: 'Sell', ticker: 'NVDA', size: '1000000', price: '1000000', usd: '997000' }).usd, 0.997);
-  assert.equal(describe({ type: 'LimitFill', id: '3', position: '12' }).detail, 'position #12');
+});
+
+test('follows an order from placement to fill or refund', () => {
+  const placed = { type: 'OrderPlace', id: '3', kind: 'market', ticker: 'NVDA', side: 'L', size: '2000000', price: '102000000', margin: '20000000' };
+  assert.deepEqual(describe(placed), { action: 'Order #3: long NVDA', detail: '2 · next price, worst $102.00', usd: null });
+  assert.equal(describe({ ...placed, type: 'OrderFill', fill: '100500000', position: '12' }).detail, 'at $100.50 · position #12');
+  assert.equal(describe({ ...placed, type: 'OrderRefund', reason: 'price moved' }).detail, 'long NVDA · price moved');
+  assert.equal(describe({ ...placed, kind: 'limit', type: 'OrderRefund', reason: 'cancel' }).action, 'Order #3 cancelled');
+});
+
+test('a cut at the close keeps its proceeds as margin', () => {
+  const cut = { type: 'PerpClose', id: '7', ticker: 'TSLA', side: 'L', size: '4000000', price: '250000000', usd: '9000000', kind: 'delever' };
+  assert.deepEqual(describe(cut), { action: 'Cut to 2× long TSLA #7', detail: '4 @ $250.00 · $9.00 kept as margin', usd: null });
+  assert.equal(describe({ type: 'MarginAdd', id: '7', ticker: 'TSLA', side: 'L', usd: '50000000', margin: '150000000' }).usd, -50);
 });
