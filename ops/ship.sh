@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+GNOKEY_BIN="${GNOKEY_BIN:-$(command -v gnokey)}"
+NODE_BIN="${NODE_BIN:-$(readlink -f "$(command -v node)")}"
+KEYS="${KEYS:-$HOME/.config/lastcall}"
+
+cd "$ROOT/web"
+pnpm install --frozen-lockfile
+pnpm build
+
+sudo install -d -o "$USER" -g "$USER" /var/www/lastcall /opt/lastcall /opt/lastcall/bot
+rsync -a --delete "$ROOT/web/dist/" /var/www/lastcall/
+install -m 0644 "$ROOT"/bot/{pricebot,lib,gno,try,trylib}.mjs /opt/lastcall/bot/
+install -m 0755 "$GNOKEY_BIN" /opt/lastcall/gnokey
+install -m 0755 "$NODE_BIN" /opt/lastcall/node
+
+PKG="$(sed -n 's/^module = "\(.*\)"$/\1/p' "$ROOT/gno/r/lastcall/gnomod.toml")"
+sudo install -d -m 0755 /etc/lastcall
+echo "PKGPATH=$PKG" | sudo tee /etc/lastcall/pkg.env >/dev/null
+
+# Each service gets only its own keystore, copied in at start; neither sees $HOME.
+for svc in keeper try; do
+  tar -C "$KEYS/$svc-keys" -cf - . | sudo sh -c "umask 077; cat > /etc/lastcall/$svc-keys.tar"
+  sudo install -m 0600 "$KEYS/$svc.password" "/etc/lastcall/$svc.password"
+done
+
+UNITS=(lastcall-keeper lastcall-try)
+for unit in "${UNITS[@]}"; do
+  sudo install -m 0644 "$ROOT/ops/$unit.service" "/etc/systemd/system/$unit.service"
+done
+sudo systemctl daemon-reload
+sudo systemctl enable "${UNITS[@]}" >/dev/null
+sudo systemctl restart "${UNITS[@]}"
+
+sudo install -m 0644 "$ROOT/ops/lastcall.caddy" /etc/caddy/lastcall.caddy
+if ! grep -q '^import /etc/caddy/lastcall.caddy$' /etc/caddy/Caddyfile; then
+  sudo cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.bak-lastcall-$(date +%s)"
+  echo 'import /etc/caddy/lastcall.caddy' | sudo tee -a /etc/caddy/Caddyfile >/dev/null
+fi
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+sudo systemctl reload caddy
