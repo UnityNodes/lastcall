@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>(function(){try{var t=localStorage.getItem('vita.theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>
+<script>(function(){try{var t=localStorage.getItem('lastcall.theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vita — stock tokens on Gno</title>
-<meta name="description" content="Buy and sell synthetic stock tokens on Gno. The desk is your counterparty, 24/7.">
+<title>LastCall — stock tokens on Gno</title>
+<meta name="description" content="Buy and sell synthetic stock tokens on Gno. The desk is your counterparty while its price feed is live.">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <link rel="icon" href="/logo-128.png" type="image/png">
 <link rel="stylesheet" href="/src/theme.css">
@@ -85,7 +85,6 @@ section.sc{min-height:100vh;display:flex;align-items:center;padding-top:140px;pa
 
 /* earn */
 .earn .panel{padding:30px 32px;margin-top:36px}
-.chips{display:flex;gap:8px;flex-wrap:wrap}
 .chip{display:flex;flex-direction:column;align-items:flex-start;padding:11px 18px;border-radius:99px;background:var(--s2);transition:background .25s,color .25s,transform .12s ease-out;flex-direction:row;gap:10px;align-items:baseline}
 .chip:active{transform:scale(.97)}
 .chip b{font-family:var(--mono);font-weight:500;font-size:17px}
@@ -103,20 +102,12 @@ section.sc{min-height:100vh;display:flex;align-items:center;padding-top:140px;pa
 
 /* trade */
 .trade .panel{padding:22px;margin-top:34px}
-.seg{position:relative;display:flex;gap:2px;background:var(--s2);border-radius:99px;padding:4px;overflow-x:auto;scrollbar-width:none}
-.seg::-webkit-scrollbar{display:none}
-.thumb{position:absolute;top:4px;bottom:4px;left:0;border-radius:99px;background:var(--grad);will-change:transform}
 .tab{position:relative;z-index:1;flex:1 0 auto;min-width:60px;padding:8px 10px 7px;border-radius:99px;display:flex;flex-direction:column;align-items:center;line-height:1.15;transition:color .3s}
 .tab b{font-weight:500;font-size:15px;white-space:nowrap}
 .tab span{font-family:var(--mono);font-size:11px;color:var(--mute);transition:color .3s}
 .tab[aria-selected="true"]{color:#ffffff}
 .tab[aria-selected="true"] span{color:#3f5200}
 @media (hover:hover) and (pointer:fine){button.tab:not([aria-selected="true"]):hover b{color:#fff}}
-.tab.hol{opacity:.45;cursor:default}
-.tab.hol b{text-decoration:line-through}
-.segsep{flex:0 0 10px;align-self:center;height:16px;position:relative;z-index:1}
-.segsep::after{content:"";position:absolute;left:4px;top:0;bottom:0;width:2px;border-radius:1px;background:var(--s3)}
-.tg{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
 table.chain{width:100%;border-collapse:collapse;font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:14.5px}
 .chain th{font-weight:400;font-size:12px;color:var(--mute);padding:6px 8px;text-align:right}
 .chain th:nth-child(2),.chain td.k{text-align:center}
@@ -137,14 +128,9 @@ table.chain{width:100%;border-collapse:collapse;font-family:var(--mono);font-var
 .quote:active{transform:scale(.985)}
 .quote i{position:absolute;left:0;top:0;bottom:0;width:100%;background:rgba(10,13,0,.14);transform-origin:right;will-change:transform}
 .quote span{position:relative}
-.quote.exp{background:var(--ink);color:var(--bg)}
-.quote.exp i{display:none}
 .always{margin-top:12px;font-size:13.5px;line-height:1.45;color:var(--soft)}
 
 /* time */
-.cd{background:linear-gradient(110deg,var(--ink) 0%,var(--ink) 45%,var(--g2) 75%,var(--g3) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:clamp(52px,7vw,116px);letter-spacing:-.06em;line-height:1;margin-top:36px;white-space:nowrap}
-.cd small{font-size:.26em;letter-spacing:0;color:var(--mute);margin:0 .55em 0 .1em}
-.cd-for{margin-top:12px;font-family:var(--mono);font-size:13.5px;color:var(--soft)}
 .track{margin-top:44px;padding:24px 22px 18px}
 .track svg{display:block;width:100%;height:auto;overflow:visible}
 
@@ -159,15 +145,6 @@ table.chain{width:100%;border-collapse:collapse;font-family:var(--mono);font-var
 .when.now{color:var(--acc)}.when.now::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:8px;vertical-align:1px}
 @media (max-width:1100px){.roadgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:600px){.roadgrid{grid-template-columns:minmax(0,1fr)}}
-.life{margin-top:8px;padding:24px}.life[hidden]{display:none}
-.life h3{font-size:24px;font-weight:500;letter-spacing:-.02em;margin-bottom:6px}
-.lrow{display:grid;grid-template-columns:48px minmax(0,1fr);gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--s3);font-size:15px}
-.lrow .id{font-family:var(--mono);font-size:12.5px;color:var(--mute)}
-.lrow .steps{grid-column:2;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-family:var(--mono);font-size:12.5px}
-.lrow .steps a{color:var(--acc);text-decoration:none;border:1px solid var(--s3);border-radius:99px;padding:3px 10px;background:var(--s2)}
-.lrow .steps a:hover{border-color:var(--acc)}
-.lrow .steps i{font-style:normal;color:var(--mute)}
-.lrow .steps .wait{color:var(--mute);padding:3px 0}
 .rs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:36px}
 .rs .panel{padding:24px 24px 18px}
 .rs h3{font-size:24px;font-weight:500;letter-spacing:-.02em;margin-bottom:10px;display:flex;align-items:center;gap:10px}
@@ -184,7 +161,7 @@ table.chain{width:100%;border-collapse:collapse;font-family:var(--mono);font-var
 .mk .p{font-family:var(--mono);font-size:18px;font-variant-numeric:tabular-nums}
 .mk .c{font-family:var(--mono);font-size:15px;min-width:64px;text-align:right}
 .mk .go{color:var(--acc);transition:transform .35s var(--ease)}
-.up{color:var(--up)}.down{color:var(--down)}
+.up{color:var(--up)}
 @media (hover:hover) and (pointer:fine){.mk a:hover{background:var(--s2)}.mk a:hover .go{transform:translateX(5px)}}
 
 /* footer */
@@ -203,7 +180,6 @@ footer .word{margin-top:56px;font-size:clamp(76px,16vw,250px);font-weight:600;le
   #gl.on{opacity:.85}
   section.sc{min-height:0;padding-top:120px;padding-bottom:120px}
   .half,.half.r{width:100%;margin-left:0}
-  .tg{grid-template-columns:1fr}
   .rs{grid-template-columns:1fr}
   .hero{min-height:calc(100svh - 110px)}
   .endstage{height:44vh}
@@ -220,7 +196,6 @@ footer .word{margin-top:56px;font-size:clamp(76px,16vw,250px);font-weight:600;le
   .mk .p{display:none}
   .mk .c b{display:block;font-size:16px;color:var(--ink);font-weight:400}
   footer .links{flex-wrap:wrap;gap:16px}
-  .cd small{margin:0 .3em 0 .05em}
 }
 @media (min-width:561px){.mk .c b{display:none}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
@@ -233,13 +208,13 @@ html,body{overflow-x:clip}
 <canvas id="gl" aria-hidden="true"></canvas>
 <div class="wrap" style="z-index:2">
   <header class="bar">
-    <a class="brand" href="./" aria-label="Vita home">
+    <a class="brand" href="./" aria-label="LastCall home">
       <img src="/logo-128.png" alt="" width="30" height="30" style="object-fit:contain">
-      Vita
+      LastCall
     </a>
     <nav class="nav" aria-label="Main"><a href="trade.html">Spot</a><a href="perp.html">Perps</a><a href="earn.html">Earn</a><a href="portfolio.html">Portfolio</a><a href="docs.html">Docs</a><a href="#roadmap">Roadmap</a></nav>
     <span class="sp"></span>
-    <span id="dnslot" style="display:inline-flex"></span><span class="pill pill-soon">Mainnet soon</span>
+    <span id="dnslot" style="display:inline-flex"></span><span class="pill pill-soon">Onyx testnet</span>
     <a class="btn btn-acc" href="trade.html">Open app</a>
   </header>
 </div>
@@ -248,8 +223,8 @@ html,body{overflow-x:clip}
 <section class="hero wrap" data-shape="0" data-side="1" aria-labelledby="h1">
   <div>
     <h1 id="h1">Buy the stock.<br>Sell it <span class="acc">anytime</span></h1>
-    <p class="sub">Synthetic stock tokens on Gno — the desk quotes every market, 24/7</p>
-    <div class="cta"><a class="btn btn-acc" href="trade.html">Open Trade</a><a class="btn btn-dark" href="faucet.html">Get test funds</a></div>
+    <p class="sub">Synthetic stock tokens on Gno — the desk quotes every market while its price feed is live</p>
+    <div class="cta"><a class="btn btn-acc" href="perp.html#try">Try without a wallet</a><a class="btn btn-dark" href="trade.html">Open Trade</a><a class="btn btn-dark" href="faucet.html">Get test funds</a></div>
   </div>
 </section>
 
@@ -257,7 +232,7 @@ html,body{overflow-x:clip}
   <div class="half r">
     <h2 class="h2 rv" id="spotT">Buy a stock, <span class="acc">hold the token</span></h2>
     <div class="panel rv">
-      <p class="recv">1 sNVDA · buy from the desk<span class="amt" id="heroPx">$150.49<small>tUSD</small></span></p>
+      <p class="recv">1 sNVDA · buy from the desk<span class="amt" id="heroPx">—<small>tUSD</small></span></p>
       <div class="outs">
         <div><b>In your wallet</b>1 sNVDA, a GRC20 token that tracks NVDA</div>
         <div><b>Sell any time</b>Back to the desk for tUSD at the reference price</div>
@@ -275,8 +250,8 @@ html,body{overflow-x:clip}
         <div><b>Buy</b>tUSD leaves your wallet, sNVDA is minted to you</div>
         <div><b>Sell</b>sNVDA is burned, tUSD is paid from the reserve</div>
       </div>
-      <p class="recv" style="margin-top:28px">Backed one-to-one<span class="amt" style="font-size:clamp(44px,5vw,72px)">100%<small>tUSD reserve</small></span></p>
-      <p class="warn">Every market is fully collateralized. The desk quotes buy and sell off one reference price — it never bets against you.</p>
+      <p class="recv" style="margin-top:28px">Last call<span class="amt" style="font-size:clamp(44px,5vw,72px)">10<small>minutes without a quote and trading stops</small></span></p>
+      <p class="warn">The desk is the other side of every trade and pays out from its tUSD reserve. The realm itself refuses to fill against a price older than ten minutes.</p>
     </div>
   </div>
 </section>
@@ -284,7 +259,7 @@ html,body{overflow-x:clip}
 <section class="sc wrap" id="how" data-shape="3" data-side="-1" aria-labelledby="howT">
   <div class="half r">
     <h2 class="h2 rv" id="howT">Settles <span class="acc">instantly</span></h2>
-    <p class="sub rv" style="margin-top:28px;max-width:40ch">No expiry, no closing bell. A trade is one onchain call — mint on buy, burn on sell. You hold the token and your keys the whole time.</p>
+    <p class="sub rv" style="margin-top:28px;max-width:40ch">No expiry. A trade is one onchain call — mint on buy, burn on sell. You hold the token and your keys the whole time.</p>
     <div class="panel track rv" style="margin-top:40px">
       <div class="outs" style="margin-top:0;grid-template-columns:repeat(3,1fr)">
         <div><b>1 · Quote</b>The desk returns the exact tUSD figure</div>
@@ -302,11 +277,11 @@ html,body{overflow-x:clip}
       <div class="panel rv"><h3><i></i>Onchain</h3><ul>
         <li>Realm<span>Gno · Onyx</span></li>
         <li>Stock tokens<span>GRC20, held in your wallet</span></li>
-        <li>Collateral<span>100% tUSD reserve in the desk</span></li>
+        <li>Payouts<span>from the desk tUSD reserve</span></li>
         <li>Reads<span>straight from the Onyx RPC</span></li></ul></div>
-      <div class="panel desk rv"><h3><i></i>The Vita desk</h3><ul>
+      <div class="panel desk rv"><h3><i></i>The LastCall desk</h3><ul>
         <li>Price<span>one reference per market, set by the desk</span></li>
-        <li>Counterparty<span>the Vita desk, quoting 24/7</span></li>
+        <li>Counterparty<span>the desk, only on a live quote</span></li>
         <li>Fee<span>0.30% each side, included in the quote</span></li></ul></div>
     </div>
   </div>
@@ -323,13 +298,13 @@ html,body{overflow-x:clip}
   <h2 class="h2" id="roadT">Roadmap</h2>
   <div class="roadgrid">
     <div class="panel"><span class="when now">Live now</span><h3>Spot &amp; perps</h3><ul>
-      <li>Five stock markets as GRC20 tokens</li><li>Buy and sell with the desk, 24/7</li><li>Long and short perps up to 10×</li><li>Partial close and limit orders</li></ul></div>
+      <li>Five stock markets as GRC20 tokens</li><li>Buy and sell with the desk</li><li>Long and short perps up to 10×</li><li>Limit orders, stop-loss and take-profit</li></ul></div>
     <div class="panel"><span class="when now">Live now</span><h3>Live prices</h3><ul>
-      <li>Live price feed into the desk</li><li>Candlestick charts, 1D to 1Y</li><li>tUSD faucet and portfolio</li><li>100% tUSD reserve</li></ul></div>
+      <li>Live price feed into the desk</li><li>Candlestick charts, 1D to 1Y</li><li>tUSD faucet and portfolio</li><li>Stale quotes refused on chain</li></ul></div>
     <div class="panel"><span class="when now">Live now</span><h3>Earn</h3><ul>
       <li>Provide tUSD to the desk pool</li><li>Earn every trading fee, pro-rata</li><li>Withdraw any time</li><li>Share-based accounting</li></ul></div>
-    <div class="panel"><span class="when">Soon</span><h3>Mainnet</h3><ul>
-      <li>Stop-loss &amp; take-profit on chart</li><li>Avg entry on spot</li><li>Move to Gno mainnet</li><li>Mobile app</li></ul></div>
+    <div class="panel"><span class="when">Next</span><h3>Mainnet</h3><ul>
+      <li>Move to Gno mainnet</li><li>Independent price sources</li><li>Pool that shares trading risk</li></ul></div>
   </div>
 </section>
 
@@ -340,9 +315,9 @@ html,body{overflow-x:clip}
   <div class="wrap">
     <div class="row">
       <div class="links"><a href="docs.html">Docs</a><a href="https://onyx.testnets.gno.land" rel="noopener">Explorer</a><a href="docs.html#terms">Terms</a></div>
-      <p class="disc">Synthetic stock markets on Gno — mainnet soon.</p>
+      <p class="disc">Synthetic stock markets on the Gno Onyx testnet. Test funds only.</p>
     </div>
-    <div class="word" aria-hidden="true">Vita</div>
+    <div class="word" aria-hidden="true">LastCall</div>
   </div>
 </footer>
 
@@ -353,45 +328,21 @@ html,body{overflow-x:clip}
 (function(){
 'use strict';
 var RM=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-var CSSV=function(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()};var INK='#14141c',ACC='#3b4fd8',MUTE='#7c7c92';
 function $(s,r){return (r||document).querySelector(s)}
 function $$(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))}
-function fmtU(x){return x<1?x.toFixed(4):x.toFixed(2)}
-function pad(n){return (n<10?'0':'')+n}
-function lerp(a,b,t){return a+(b-a)*t}
-
-var REF=160.77,IV=0.5875,VAL=Date.UTC(2026,10,14,17,0,0),SIZE=0.05;
-function ncdf(x){var t=1/(1+0.2316419*Math.abs(x)),d=0.3989423*Math.exp(-x*x/2),p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p}
-function bs(S,K,T,v,call){var s=v*Math.sqrt(T),d1=(Math.log(S/K)+0.5*v*v*T)/s,d2=d1-s;return call?S*ncdf(d1)-K*ncdf(d2):K*ncdf(-d2)-S*ncdf(-d1)}
-var EXP=[{w:'Mon',d:16,h:15},{w:'Tue',d:17,h:15},{w:'Wed',d:18,h:15},{w:'Thu',d:19,h:15},{w:'Fri',d:20,h:15},{wk:1},{w:'Mon',d:23,h:15},{w:'Tue',d:24,h:15},{w:'Wed',d:25,h:15},{w:'Thu',d:26,hol:1},{w:'Fri',d:27,h:12}];
-function expUTC(e){return e.ts?e.ts*1000:Date.UTC(2026,10,e.d,e.h+5,0,0)}
-var LIVE=false,MULT=1,REFK=160,FRIL='Fri 20 Nov';
-function deskPx(K,e,call,side){var T=Math.max((expUTC(e)-VAL)/(365*864e5),1/525600),m=bs(REF,K,T,IV,call),h=Math.max(0.01,m*0.03)*MULT;return side==='bid'?Math.max(0,m-h):m+h}
-function price(K,e,call){if(LIVE)return Math.ceil(deskPx(K,e,call,'ask')*SIZE*1e4-1e-6)/1e4;var T=(expUTC(e)-VAL)/(365*864e5);return bs(REF,K,T,IV,call)*SIZE}
-var STRIKES=[155,157.5,160,162.5,165,167.5,170];
-var state={exp:EXP[4],K:162.5,call:true};
 
 /* shared loop, also used by the WebGL module */
-var CB=window.CB={hooks:[],shape:0,side:1,scrollV:0,mx:0,my:0,pulse:0,RM:RM};
+var CB=window.CB={hooks:[],mx:0,my:0,RM:RM};
 function frame(t){for(var i=0;i<CB.hooks.length;i++)CB.hooks[i](t)}
 var hasG=!!window.gsap;
 if(hasG){gsap.ticker.add(function(time){frame(time*1000)});gsap.ticker.lagSmoothing(0)}else{(function r(t){frame(t||0);requestAnimationFrame(r)})()}
 var lenis=null;
-if(!RM&&window.Lenis){try{lenis=new Lenis({lerp:0.07});CB.hooks.push(function(t){lenis.raf(t)});lenis.on('scroll',function(e){CB.scrollV=e.velocity||0;if(window.ScrollTrigger)ScrollTrigger.update()})}catch(e){lenis=null}}
+if(!RM&&window.Lenis){try{lenis=new Lenis({lerp:0.07});CB.hooks.push(function(t){lenis.raf(t)});lenis.on('scroll',function(){if(window.ScrollTrigger)ScrollTrigger.update()})}catch(e){lenis=null}}
 window.addEventListener('pointermove',function(e){CB.mx=e.clientX/window.innerWidth-0.5;CB.my=e.clientY/window.innerHeight-0.5},{passive:true});
 
-/* active shape = section under the viewport centre */
-var stages=$$('[data-shape]');
-CB.hooks.push(function(){var mid=window.innerHeight*0.5,best=null,bd=1e9;
-  for(var i=0;i<stages.length;i++){var r=stages[i].getBoundingClientRect();var d=(r.top<=mid&&r.bottom>=mid)?0:Math.min(Math.abs(r.top-mid),Math.abs(r.bottom-mid));if(d<bd){bd=d;best=stages[i]}}
-  if(best){CB.shape=+best.dataset.shape;CB.side=+best.dataset.side}});
-
-/* landing demos are static now — the live numbers live in the Trade app */
-
-CB.retheme=function(){};
 /* markets */
-var MK=[['NVDA',150.49],['AAPL',358.54],['TSLA',400.00],['MSFT',492.85],['AMZN',254.12]];
-$('#mk').innerHTML=MK.map(function(m){return '<a class="panel" href="trade.html?m='+m[0]+'"><span class="t">s'+m[0]+'</span><span class="p">$'+m[1].toFixed(2)+'</span><span class="c"><b>$'+m[1].toFixed(2)+'</b> '+m[0]+' ref.</span><span class="go" aria-hidden="true">→</span></a>'}).join('');
+var MK=['NVDA','AAPL','TSLA','MSFT','AMZN'];
+$('#mk').innerHTML=MK.map(function(t){return '<a class="panel" href="trade.html?m='+t+'"><span class="t">s'+t+'</span><span class="p">—</span><span class="c"><b>—</b> '+t+' ref.</span><span class="go" aria-hidden="true">→</span></a>'}).join('');
 
 /* entrances */
 if(hasG&&window.ScrollTrigger&&!RM){
@@ -443,7 +394,7 @@ if (renderer && renderer.getContext()) {
     }
     return { P, A, C, sp: step * sc };
   }
-  async function phoenix() {
+  async function mark() {
     const im = new Image(); im.src = '/logo.png';
     try { await im.decode(); } catch (e) { return logo(); }
     const W = 520, H = Math.round(520 * im.height / im.width);
@@ -469,7 +420,7 @@ if (renderer && renderer.getContext()) {
     return { P, A };
   }
 
-  /* section pictures in the same technique as the phoenix: bold silhouettes painted on a hidden canvas
+  /* section pictures in the same technique as the mark: bold silhouettes painted on a hidden canvas
      (fire gradient + periwinkle details), then sampled into dense colored points */
   function paint(w, h, draw, size) {
     const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -521,7 +472,7 @@ if (renderer && renderer.getContext()) {
       p = cl;
     }
   }, 2.5);
-  const PHX = await phoenix();
+  const PHX = await mark();
   const SH = [PHX, coinPic(), payoffPic(), clockPic(), lockPic(), candlePic(), PHX, PHX];
   const EXT = [1.45, 1.25, 1.75, 1.25, 1.2, 1.4, 1.45, 1.45];
   const geo = new THREE.BufferGeometry();
@@ -567,7 +518,7 @@ if (renderer && renderer.getContext()) {
     const fit = (end ? 0.6 : low ? 0.72 : 1) * Math.min(1.15, (narrow ? halfW * 0.92 : halfW * 0.44) / EXT[k], halfH / 1.85);
     return { x: narrow ? 0 : st.side * halfW * 0.48, y: end ? halfH * 0.42 : low ? -halfH * 0.56 : 0, s: fit, sp: SH[k].sp || 0.03, al: k === 7 ? 0 : 1 };
   }
-  let ry = 0, rx = 0, last = 0, pulse = 0, born = 0;
+  let ry = 0, rx = 0, last = 0, born = 0;
   CB.hooks.push((t) => {
     const dt = last ? Math.min(50, t - last) : 16; last = t; if (!born) born = t;
     const f = dt / 16.667, time = t / 1000;
@@ -577,15 +528,13 @@ if (renderer && renderer.getContext()) {
     let u = b.c > a.c ? (vc - a.c) / (b.c - a.c) : 0; u = Math.max(0, Math.min(1, (u - 0.26) / 0.48));
     const m = u * u * (3 - 2 * u);
     const pa = place(a), pb = place(b), SA = SH[a.k], SB = SH[b.k];
-    if (CB.pulse) { pulse = 1; CB.pulse = 0; }
-    pulse *= Math.pow(0.94, f);
     const coin = (a.k === 1 ? 1 - m : 0) + (b.k === 1 ? m : 0);
     const tY = CB.RM ? 0 : (Math.sin(time * 0.25) * 0.12 + CB.mx * 0.14) + Math.sin(time * 0.55) * 0.5 * coin;
     const tX = CB.RM ? 0 : CB.my * 0.08;
     ry += (tY - ry) * 0.06 * f; rx += (tX - rx) * 0.06 * f;
     const gs = pa.s + (pb.s - pa.s) * m;
     group.position.set(pa.x + (pb.x - pa.x) * m, pa.y + (pb.y - pa.y) * m, 0);
-    group.scale.setScalar(gs * (1 + pulse * 0.025)); group.rotation.set(rx, ry, 0);
+    group.scale.setScalar(gs); group.rotation.set(rx, ry, 0);
     mat.uniforms.uDot.value = Math.max(1.2, (pa.sp + (pb.sp - pa.sp) * m) * gs * (window.innerHeight / (2 * halfH)) * 0.86);
     mat.uniforms.uAlpha.value = pa.al + (pb.al - pa.al) * m;
     const PA = SA.P, PB = SB.P, CA = SA.C || LOGOCOL, CB2 = SB.C || LOGOCOL;

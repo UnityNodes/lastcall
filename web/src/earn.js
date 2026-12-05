@@ -77,7 +77,7 @@ $('#etabs').addEventListener('click', (e) => {
 $('#eticks').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-pc]'); if (!b) return;
   const max = maxFor();
-  $('#eAmt').value = (max * parseFloat(b.dataset.pc)).toFixed(2);
+  $('#eAmt').value = (Math.floor(max * parseFloat(b.dataset.pc) * 100) / 100).toFixed(2);
   renderActions();
 });
 $('#eAmt').addEventListener('input', renderActions);
@@ -94,7 +94,7 @@ $('#eCta').addEventListener('click', async () => {
     } else {
       // convert the requested tUSD to shares to burn, capped at the full position
       const me = st.me || { shares: 0, value: 0 };
-      const shares = amt >= me.value - 1e-9 ? me.shares : Math.floor(me.shares * amt / me.value);
+      const shares = amt >= Math.floor(me.value * 100) / 100 ? me.shares : Math.floor(me.shares * amt / me.value);
       await poolWithdraw(shares);
       toast('Withdrawn from the pool', 'ok', gnowebUrl());
     }

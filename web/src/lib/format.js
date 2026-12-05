@@ -1,5 +1,5 @@
 // Number and time formatting. Amounts < 1 USDC: exactly 4 decimals; ≥ 1: 2 decimals.
-export const usdc = (x) => (x == null || isNaN(x) ? '—' : Math.abs(x) < 1 ? x.toFixed(4) : x.toFixed(2));
+const usdc = (x) => (x == null || isNaN(x) ? '—' : Math.abs(x) < 1 ? x.toFixed(4) : x.toFixed(2));
 export const signed = (x) => (x >= 0 ? '+' : '−') + usdc(Math.abs(x));
 export const money = (x) => (x == null || isNaN(x) ? '—' : '$' + x.toFixed(2));
 export const pct = (x, d = 1) => (x == null || isNaN(x) ? '—' : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d) + '%');

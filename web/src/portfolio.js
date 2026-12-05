@@ -1,11 +1,10 @@
 // Spot + perp portfolio: tUSD cash, stock holdings, open perps and the total value,
 // all read live from the Onyx desk.
-import { NET, wallet, onWallet, balanceUSD, positions, perps, avgEntry } from './lib/chain.js';
+import { wallet, onWallet, balanceUSD, positions, perps, avgEntry, history } from './lib/chain.js';
+import { describe } from './lib/history.js';
 import { mountHeader, openConnect } from './lib/header.js';
 import { esc } from './lib/format.js';
 
-// AvgEntry needs the vitadesk8 realm; on older realms it is hidden gracefully.
-const AVG_ON = /vitadesk8/.test(NET.desk);
 const signedPct = (x) => (x == null || isNaN(x) ? '—' : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2) + '%');
 
 mountHeader('Portfolio');
@@ -19,12 +18,11 @@ async function load() {
     $('#bal').innerHTML = '<div class="card signed-out"><span>Connect your wallet to see balances and holdings</span><button class="sbtn acc" id="pSign">Connect wallet</button></div>';
     $('#pSign').onclick = openConnect;
     $('#bpane').innerHTML = '<div class="empty-note">No holdings</div>';
+    $('#hpane').innerHTML = '<div class="empty-note">Connect your wallet to see your trades</div>';
     return;
   }
   const [cash, pos, pps] = await Promise.all([balanceUSD(wallet.address), positions(wallet.address), perps(wallet.address)]);
-  // Fetch per-market average entry (cost basis). Lets the UI show spot P&L the same
-  // way it does for perps. Silently 0 on realms without AvgEntry.
-  const avgs = AVG_ON ? await Promise.all(pos.map((p) => avgEntry(p.ticker, wallet.address).catch(() => 0))) : pos.map(() => 0);
+  const avgs = await Promise.all(pos.map((p) => avgEntry(p.ticker, wallet.address).catch(() => 0)));
   for (let i = 0; i < pos.length; i++) {
     const a = avgs[i];
     pos[i].avg = a;
@@ -39,24 +37,20 @@ async function load() {
   const cards = [
     ['Total value', money(total), 'total'],
     ['tUSD (cash)', money(cash), ''],
-    ...(AVG_ON && pos.length ? [['Spot P&L', signedMoney(stockPnl), stockPnl >= 0 ? 'pos' : 'neg']] : []),
+    ...(pos.length ? [['Spot P&L', signedMoney(stockPnl), stockPnl >= 0 ? 'pos' : 'neg']] : []),
     ...(pps.length ? [['Perp equity', money(perpEquity), '']] : []),
     ...pos.map((p) => [esc(p.symbol), `${shr(p.shares)}`, '']),
   ];
   $('#bal').innerHTML = cards.map(([k, v, cls]) => `<div class="card ${cls}"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
 
   let html = '';
-  const spotHead = AVG_ON
-    ? '<th class="num">Avg entry</th><th class="num">Reference</th><th class="num">Value</th><th class="num">P&L</th>'
-    : '<th class="num">Reference</th><th class="num">Value</th>';
+  const spotHead = '<th class="num">Avg entry</th><th class="num">Reference</th><th class="num">Value</th><th class="num">P&L</th>';
   html += !pos.length
     ? '<div class="empty-note">No stock yet — open a position on <a href="trade.html">Trade</a></div>'
     : `<table class="ptab"><thead><tr><th>Market</th><th class="num">Shares</th>${spotHead}</tr></thead><tbody>${
         pos.map((p) => {
           const pnlCls = p.spotPnl == null ? '' : p.spotPnl >= 0 ? 'pos' : 'neg';
-          const extra = AVG_ON
-            ? `<td class="num">${money(p.avg || null)}</td><td class="num">${money(p.ref)}</td><td class="num">${money(p.value)}</td><td class="num ${pnlCls}">${p.spotPnl == null ? '—' : `${signedMoney(p.spotPnl)} <span class="faint">${signedPct(p.spotRoi)}</span>`}</td>`
-            : `<td class="num">${money(p.ref)}</td><td class="num">${money(p.value)}</td>`;
+          const extra = `<td class="num">${money(p.avg || null)}</td><td class="num">${money(p.ref)}</td><td class="num">${money(p.value)}</td><td class="num ${pnlCls}">${p.spotPnl == null ? '—' : `${signedMoney(p.spotPnl)} <span class="faint">${signedPct(p.spotRoi)}</span>`}</td>`;
           return `<tr><td><b>${esc(p.symbol)}</b> <span class="faint">${esc(p.name)}</span></td>
             <td class="num">${shr(p.shares)}</td>${extra}</tr>`;
         }).join('')
@@ -71,10 +65,30 @@ async function load() {
           <td class="num ${atRisk ? 'neg' : ''}">${money(p.liq)}</td><td class="num">${money(p.margin)}</td>
           <td class="num ${p.pnl >= 0 ? 'pos' : 'neg'}">${signedMoney(p.pnl)}</td></tr>`;
       }).join('')
-    }</tbody></table><p class="perpnote">Close perps on <a href="trade.html?mode=perp">Trade</a>.</p>`;
+    }</tbody></table><p class="perpnote">Close perps on <a href="perp.html">Perps</a>.</p>`;
   }
   $('#bpane').innerHTML = html;
 }
 
-onWallet(() => load().catch(() => {}));
+const when = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+
+async function loadHistory() {
+  if (!wallet.address) return;
+  let events;
+  try { events = await history(wallet.address); }
+  catch { $('#hpane').innerHTML = '<div class="empty-note">The Onyx indexer is not answering, history will be back shortly</div>'; return; }
+  $('#hpane').innerHTML = !events.length
+    ? '<div class="empty-note">No trades yet</div>'
+    : `<table class="ptab"><thead><tr><th>When</th><th>Action</th><th>Detail</th><th class="num">tUSD</th></tr></thead><tbody>${
+        events.map((ev) => {
+          const d = describe(ev);
+          const cls = d.usd == null ? '' : d.usd >= 0 ? 'pos' : 'neg';
+          return `<tr><td class="when">${when(ev.time)}</td><td><b>${esc(d.action)}</b></td><td class="faint">${esc(d.detail)}</td>
+            <td class="num ${cls}">${d.usd == null ? '—' : signedMoney(d.usd)}</td></tr>`;
+        }).join('')
+      }</tbody></table>`;
+}
+
+onWallet(() => { load().catch(() => {}); loadHistory(); });
 setInterval(() => load().catch(() => {}), 12000);
+setInterval(() => loadHistory(), 30000);

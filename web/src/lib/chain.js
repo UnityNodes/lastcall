@@ -1,16 +1,20 @@
-// Gno chain layer for Vita: reads straight from the Onyx RPC (CORS is open,
+// Gno chain layer for LastCall: reads straight from the Onyx RPC (CORS is open,
 // no server needed) and writes through the Adena wallet. One desk realm is the
 // whole backend — no EVM, no desk server.
 
+import { deskEvents } from "./history.js";
+
 export const NET = {
-  rpc: "https://rpc.onyx.testnets.gno.land",
+  rpc: import.meta.env.VITE_RPC || "https://rpc.onyx.testnets.gno.land",
   chainId: "onyx-1",
-  desk: "gno.land/r/g1dhf7qvq8v8nx7vcr2huvgs2ppeujvc8caqcd2n/vitadesk7",
+  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v3",
+  indexer: import.meta.env.VITE_INDEXER || "https://indexer.onyx.testnets.gno.land/graphql/query",
   gnoweb: "https://onyx.testnets.gno.land",
   faucet: "https://faucet.gno.land",
   name: "Onyx testnet",
 };
 const MICRO = 1_000_000;
+const GAS = { wanted: 40_000_000, fee: 48_000 };
 
 export const MARKETS = [
   { ticker: "NVDA", name: "NVIDIA" },
@@ -32,17 +36,18 @@ async function abci(path, data) {
   const j = await r.json();
   const resp = j?.result?.response;
   const rb = resp?.ResponseBase;
-  if (rb?.Error) throw new Error(rb.Log || "query error");
-  return rb?.Data ? unb64(rb.Data) : "";
+  if (!rb) throw new Error("rpc: no response");
+  if (rb.Error) throw new Error(rb.Log || "query error");
+  return rb.Data ? unb64(rb.Data) : "";
 }
 // a realm panic comes back as an error log, not Data — surface it as null upstream
 const safe = (p) => p.then((v) => v).catch(() => null);
 
-export const qeval = (expr) => abci("vm/qeval", NET.desk + "." + expr);
+const qeval = (expr) => abci("vm/qeval", NET.desk + "." + expr);
 const firstInt = (s) => { const m = (s || "").match(/-?\d+/); return m ? Number(m[0]) : null; };
 
 /** Reference price in USD for a ticker, or null if unpriced. */
-export async function priceOf(ticker) {
+async function priceOf(ticker) {
   const s = await safe(qeval(`GetPrice("${ticker}")`));
   const n = firstInt(s);
   return n == null ? null : n / MICRO;
@@ -51,18 +56,27 @@ export async function priceOf(ticker) {
 /** Every market with its live reference price and outstanding supply (shares). */
 export async function markets() {
   return Promise.all(MARKETS.map(async (m) => {
-    const [px, sup] = await Promise.all([
+    const [px, sup, call] = await Promise.all([
       safe(qeval(`GetPrice("${m.ticker}")`)),
       safe(qeval(`StockSupply("${m.ticker}")`)),
+      safe(qeval(`LastCallAt("${m.ticker}")`)),
     ]);
     const p = firstInt(px);
-    return { ...m, symbol: symbolOf(m.ticker), ref: p == null ? null : p / MICRO, supply: (firstInt(sup) || 0) / MICRO };
+    return { ...m, symbol: symbolOf(m.ticker), ref: p == null ? null : p / MICRO, lastCallAt: firstInt(call) || 0, supply: (firstInt(sup) || 0) / MICRO };
   }));
 }
 
 export async function balanceUSD(addr) { return (firstInt(await safe(qeval(`BalanceUSD("${addr}")`))) || 0) / MICRO; }
 export async function stockBalance(ticker, addr) { return (firstInt(await safe(qeval(`StockBalance("${ticker}","${addr}")`))) || 0) / MICRO; }
 export async function reserveUSD() { return (firstInt(await safe(qeval("DeskReserveUSD()"))) || 0) / MICRO; }
+
+/** The part of the reserve not owed back as margin or escrow, or null if unread. */
+export async function freeReserveUSD() {
+  try {
+    const [all, locked] = await Promise.all([qeval("DeskReserveUSD()"), qeval("LockedUSD()")]);
+    return Math.max(0, (firstInt(all) - firstInt(locked)) / MICRO);
+  } catch { return null; }
+}
 
 /** Open positions (shares held) for an address, priced at the desk. */
 export async function positions(addr) {
@@ -115,23 +129,23 @@ async function waitForWallet(ms = 800) {
 export async function connect() {
   const p = await waitForWallet();
   if (!p) throw new Error("No Gno wallet detected. Install one, then reload.");
-  await p.AddEstablish("Vita");
+  await p.AddEstablish("LastCall");
   const acc = await p.GetAccount();
   const addr = acc?.data?.address;
   if (!addr) throw new Error("No account from the wallet");
   wallet.address = addr;
-  try { localStorage.setItem("cb.gno", "1"); } catch {}
+  try { localStorage.setItem("lastcall.gno", "1"); } catch {}
   emit();
   return addr;
 }
 export function disconnect() {
   wallet.address = null;
-  try { localStorage.removeItem("cb.gno"); } catch {}
+  try { localStorage.removeItem("lastcall.gno"); } catch {}
   emit();
 }
 // silent reconnect if the user linked a wallet before (wait for async injection)
 (async () => {
-  try { if (localStorage.getItem("cb.gno") !== "1") return; } catch { return; }
+  try { if (localStorage.getItem("lastcall.gno") !== "1") return; } catch { return; }
   const p = await waitForWallet(1500);
   if (!p) return;
   try {
@@ -150,7 +164,7 @@ export async function call(func, args, onStep) {
     messages: [{ type: "/vm.m_call", value: {
       caller: wallet.address, send: "", pkg_path: NET.desk, func, args,
     }}],
-    gasFee: 1_000_000, gasWanted: 20_000_000,
+    gasFee: GAS.fee, gasWanted: GAS.wanted,
   });
   const status = res?.status || res?.data?.status;
   if (status && status !== "success") throw new Error(res?.message || "Transaction failed");
@@ -168,9 +182,9 @@ export const PERP = { feeBps: 10, feeRate: 0.001, maxLeverage: 10, maintRate: 0.
 // qeval returns strings wrapped as (" ... " string); pull the quoted payload out.
 const unquote = (s) => { const m = (s || "").match(/"([\s\S]*)"/); return m ? m[1] : ""; };
 
-/** Open perp positions for an address, priced live at the desk. */
-export async function perps(addr) {
-  const str = unquote(await safe(qeval(`PerpsOf("${addr}")`)));
+/** Open perp positions for an address, priced live at the desk. Throws when the read fails. */
+export async function readPerps(addr) {
+  const str = unquote(await qeval(`PerpsOf("${addr}")`));
   if (!str) return [];
   return str.split(";").map((line) => {
     const [id, ticker, side, size, entry, margin, mark, pnl, liq, sl, tp] = line.split(",");
@@ -189,6 +203,9 @@ export async function perps(addr) {
     };
   });
 }
+
+/** Like readPerps, but a failed read shows as no positions. */
+export const perps = (addr) => readPerps(addr).catch(() => []);
 
 /** Set/update/clear a position's stop-loss and take-profit (USD/share; 0 clears). */
 export const setStops = (id, slUsd, tpUsd, onStep) =>
@@ -227,10 +244,17 @@ export async function limitsOf(addr) {
   });
 }
 
-/** Whether the desk is accepting new perp opens (US market open, per the updater). */
+/** Whether the US stock market is open, as last pushed by the keeper. While it is closed new perps are capped at 2×. */
 export async function marketOpen() {
-  const s = await safe(qeval("IsMarketOpen()"));
-  return /\btrue\b/.test(s || "");
+  const s = await qeval("IsMarketOpen()");
+  return /\btrue\b/.test(s);
+}
+
+/** The desk's admin, price updater and reserve account, read from the realm. */
+export async function deskKeys() {
+  const addr = async (fn) => (await qeval(`${fn}()`)).match(/g1[0-9a-z]{38}/)?.[0] || null;
+  const [admin, updater, reserve] = await Promise.all([addr("Admin"), addr("Updater"), addr("DeskAddress")]);
+  return { admin, updater, reserve };
 }
 
 /** Open-interest state for a market: long/short notional (tUSD), per-side cap, max leverage. */
@@ -238,6 +262,34 @@ export async function oi(ticker) {
   const s = unquote(await safe(qeval(`OIOf("${ticker}")`)));
   const [long, short, cap, maxLev] = (s || "0,0,0,0").split(",").map((x) => Number(x) || 0);
   return { long: long / MICRO, short: short / MICRO, cap: cap / MICRO, maxLev: maxLev || PERP.maxLeverage };
+}
+
+/* ---------------- history (indexer) ---------------- */
+async function gql(query, variables) {
+  const r = await fetch(NET.indexer, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query, variables }) });
+  if (!r.ok) throw new Error(`indexer ${r.status}`);
+  const j = await r.json();
+  if (j.errors?.length) throw new Error(j.errors[0].message);
+  return j.data;
+}
+
+const HISTORY_QUERY = `query($desk: String!, $owner: String!, $limit: Int!) {
+  getTransactions(
+    where: { success: { eq: true }, response: { events: { GnoEvent: { pkg_path: { eq: $desk }, attrs: { key: { eq: "owner" }, value: { eq: $owner } } } } } }
+    order: { heightAndIndex: DESC }, limit: $limit
+  ) { block_height response { events { ... on GnoEvent { type pkg_path attrs { key value } } } } }
+}`;
+
+/** The newest desk events of an address, each with its block time. Throws when the indexer is unreachable. */
+export async function history(addr, limit = 40) {
+  const { getTransactions } = await gql(HISTORY_QUERY, { desk: NET.desk, owner: addr, limit });
+  const events = deskEvents(getTransactions, NET.desk, addr);
+  const heights = [...new Set(events.map((e) => e.height))];
+  if (!heights.length) return [];
+  const { getBlocks } = await gql(`query($w: FilterBlock!, $n: Int!) { getBlocks(where: $w, limit: $n) { height time } }`,
+    { w: { _or: heights.map((h) => ({ height: { eq: h } })) }, n: heights.length });
+  const timeAt = new Map((getBlocks || []).map((b) => [b.height, b.time]));
+  return events.map((e) => ({ ...e, time: timeAt.get(e.height) || null }));
 }
 
 /* ---------------- liquidity pool (Earn) ---------------- */
@@ -268,7 +320,13 @@ export const gnowebUrl = (path = "") => `${NET.gnoweb}/${NET.desk.replace("gno.l
 export const niceError = (e) => {
   const m = e?.message || String(e);
   if (/rejected|denied|cancel/i.test(m)) return "You cancelled in Adena";
+  if (/stale|last call/i.test(m)) return "Last call has passed: the price feed is quiet, trading resumes with the next quote";
   if (/no price/i.test(m)) return "No price for this market yet";
+  if (/cannot cover/i.test(m)) return "The desk reserve cannot cover this sale right now";
+  if (/backing open positions/i.test(m)) return "That part of the reserve is backing open positions, withdraw less";
+  if (/pay this stop in full/i.test(m)) return "The desk reserve cannot pay this stop in full right now";
+  if (/under water/i.test(m)) return "The pool is under water, deposits are paused";
+  if (/0\.1 share/i.test(m)) return "Keep at least 0.1 pool share, or withdraw everything";
   if (/InsufficientBalance|insufficient/i.test(m)) return "Not enough balance";
   return m.split("\n")[0].slice(0, 160);
 };

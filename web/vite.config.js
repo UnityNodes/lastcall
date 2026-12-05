@@ -11,6 +11,8 @@ export default defineConfig({
       input: {
         index: page('index.html'),
         trade: page('trade.html'),
+        perp: page('perp.html'),
+        earn: page('earn.html'),
         portfolio: page('portfolio.html'),
         faucet: page('faucet.html'),
         docs: page('docs.html'),

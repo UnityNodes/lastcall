@@ -11,7 +11,7 @@ const NAV = [['trade.html', 'Spot'], ['perp.html', 'Perps'], ['earn.html', 'Earn
 export function mountHeader(active) {
   const el = document.getElementById('top');
   el.className = 'top';
-  el.innerHTML = `<a class="logo" href="index.html">${LOGO}Vita</a>
+  el.innerHTML = `<a class="logo" href="index.html">${LOGO}LastCall</a>
     <nav class="main">${NAV.map(([h, t]) => `<a href="${h}" class="${t === active ? 'on' : ''}">${t}</a>`).join('')}</nav>
     <span class="sp"></span><span id="dnslot" style="display:inline-flex"></span>
     <span class="netsw" id="netsw"><button class="on" disabled>Onyx<small>testnet</small></button></span>

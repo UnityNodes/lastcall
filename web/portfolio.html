@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>(function(){try{var t=localStorage.getItem('vita.theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>
+<script>(function(){try{var t=localStorage.getItem('lastcall.theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Portfolio — Vita</title>
+<title>Portfolio — LastCall</title>
 <link rel="icon" href="/logo-128.png" type="image/png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,6 +24,9 @@
 .perphead{margin:20px 0 6px;font-weight:600;font-size:14px;padding:0 2px}
 .perpnote{margin:10px 2px 2px;color:var(--ink-3);font-size:12.5px}
 .perpnote a{color:var(--ink-2);text-decoration:underline}
+.hist{margin-top:22px}
+.pthead .src{font-weight:500;font-size:12px;color:var(--ink-3)}
+.when{white-space:nowrap;color:var(--ink-3);font:500 12.5px var(--mono)}
 </style>
 </head>
 <body>
@@ -34,6 +37,10 @@
   <div class="ptwrap">
     <div class="pthead"><span>Holdings</span><span class="sp"></span><a href="trade.html">Trade →</a></div>
     <div class="bpane" id="bpane"></div>
+  </div>
+  <div class="ptwrap hist">
+    <div class="pthead"><span>History</span><span class="sp"></span><span class="src">from the Onyx indexer</span></div>
+    <div class="bpane" id="hpane"></div>
   </div>
 </main>
 <script type="module" src="/src/portfolio.js"></script>

@@ -3,10 +3,12 @@
 // is no perp-vs-spot basis to correct when mark = oracle). Every read/write is a
 // real on-chain call through chain.js. Spot lives on trade.html.
 import {
-  NET, MARKETS, markets, balanceUSD, reserveUSD, perps, openPerp, closePerp, closePerpPart, oi, marketOpen,
+  MARKETS, markets, balanceUSD, reserveUSD, freeReserveUSD, perps, openPerp, closePerp, closePerpPart, oi, marketOpen,
   placeLimit, cancelLimit, limitsOf, setStops, PERP,
   wallet, onWallet, gnowebUrl, niceError,
 } from './lib/chain.js';
+import { runLastCall, lastCallPassed } from './lib/lastcall.js';
+import { mountTry } from './lib/trydesk.js';
 import { mountHeader, toast, openConnect } from './lib/header.js';
 import { esc } from './lib/format.js';
 import { mountChart } from './lib/deskchart.js';
@@ -17,7 +19,6 @@ const qs = new URLSearchParams(location.search);
 
 const MIN = 0.001;
 const MAXQ = 10000;
-const STOPS_ON = /vitadesk8/.test(NET.desk); // SL/TP needs the vitadesk8 realm; hidden on older ones
 
 const st = {
   mkts: [],
@@ -64,8 +65,14 @@ async function loadAccount() {
   }
   renderBar(); renderPositions(); renderTicket();
 }
+async function agreesToPayout(profit) {
+  if (profit <= 0) return true;
+  const free = await freeReserveUSD();
+  if (free == null || profit <= free) return true;
+  return confirm(`The desk reserve can pay only ${money(free)} of your ${money(profit)} profit right now. Closing gives up the rest. Close anyway?`);
+}
 async function loadReserve() { st.reserve = await reserveUSD().catch(() => null); renderBar(); }
-async function loadMarket() { st.open = await marketOpen().catch(() => st.open); renderBar(); renderTicket(); }
+async function loadMarket() { st.open = await marketOpen().catch(() => st.open); await loadOI(); }
 // 24h change from the daily candle series (last two closes), per ticker
 async function loadChg() {
   try {
@@ -104,7 +111,7 @@ function renderBar() {
   $('#sizeU').textContent = st.unit === 'usd' ? 'tUSD' : sym();
   $('#uShares').textContent = sym();
   const toSpot = $('#toSpot'); if (toSpot) toSpot.href = `trade.html?m=${st.tk}`;
-  document.title = `${sym()} perp — Vita`;
+  document.title = `${sym()} perp — LastCall`;
   renderInfo();
   chart.setMarket(st.tk, sym());
 }
@@ -119,7 +126,7 @@ function renderPositions() {
   } else {
     html += `<table class="ptab" id="ptab"><thead><tr>
       <th>Market</th><th>Side</th><th class="num">Size</th><th class="num">Entry</th><th class="num">Mark</th>
-      <th class="num">Liq.</th><th class="num">Margin</th><th class="num">uPnL</th>${STOPS_ON ? '<th>SL / TP</th>' : ''}<th></th></tr></thead><tbody>${
+      <th class="num">Liq.</th><th class="num">Margin</th><th class="num">uPnL</th><th>SL / TP</th><th></th></tr></thead><tbody>${
       st.perps.map((p) => {
         const atRisk = p.isLong ? p.mark <= p.liq : p.mark >= p.liq;
         const roi = p.margin ? (p.pnl / p.margin) * 100 : null;
@@ -128,7 +135,7 @@ function renderPositions() {
           <td class="num">${shr(p.shares)}</td><td class="num">${money(p.entry)}</td><td class="num">${money(p.mark)}</td>
           <td class="num ${atRisk ? 'neg' : ''}">${money(p.liq)}</td><td class="num">${money(p.margin)}</td>
           <td class="num ${p.pnl >= 0 ? 'pos' : 'neg'}">${signedMoney(p.pnl)} <span class="faint">${pct(roi)}</span></td>
-          ${STOPS_ON ? `<td>${stopsCell(p)}</td>` : ''}
+          <td>${stopsCell(p)}</td>
           <td><div class="pclose"><button class="sbtn mini" data-part="${p.id}" data-f="0.25">25%</button><button class="sbtn mini" data-part="${p.id}" data-f="0.5">50%</button><button class="sbtn" data-close="${p.id}">Close</button></div></td></tr>`;
       }).join('')
     }</tbody></table>`;
@@ -144,7 +151,9 @@ function renderPositions() {
   }
   pane.innerHTML = html;
   pane.querySelectorAll('[data-close]').forEach((b) => (b.onclick = async () => {
+    const pos = st.perps.find((x) => x.id === +b.dataset.close); if (!pos) return;
     b.disabled = true; b.textContent = 'Closing…';
+    if (!await agreesToPayout(pos.pnl)) { b.disabled = false; b.textContent = 'Close'; return; }
     try { await closePerp(+b.dataset.close); toast('Position closed', 'ok', gnowebUrl()); await Promise.all([loadAccount(), loadReserve()]); }
     catch (e) { toast(niceError(e), 'err'); b.disabled = false; b.textContent = 'Close'; }
   }));
@@ -153,6 +162,7 @@ function renderPositions() {
     const pos = st.perps.find((x) => x.id === id); if (!pos) return;
     const sz = Math.min(pos.shares, Math.max(MIN, Math.floor(pos.shares * f * 1000) / 1000));
     b.disabled = true; const lbl = b.textContent; b.textContent = '…';
+    if (!await agreesToPayout(pos.pnl * (sz / pos.shares))) { b.disabled = false; b.textContent = lbl; return; }
     try { await closePerpPart(id, sz); toast(`Closed ${Math.round(f * 100)}% of #${id}`, 'ok', gnowebUrl()); await Promise.all([loadAccount(), loadReserve()]); }
     catch (e) { toast(niceError(e), 'err'); b.disabled = false; b.textContent = lbl; }
   }));
@@ -191,7 +201,6 @@ function drawPosLines() {
     lines.push({ price: o.limit, color: cvar('--ink-3'), style: 1, title: `Limit · ${o.isLong ? 'Long' : 'Short'}` });
   }
   chart.setLines(lines);
-  if (!STOPS_ON) return;
   // draggable SL/TP handles for the current market's open position
   const p = posOfMarket();
   const d = [];
@@ -274,7 +283,7 @@ function renderTicket() {
   const lim = st.otype === 'limit';
   $$('#ls button').forEach((b) => b.classList.toggle('on', b.dataset.s === st.side));
   $('#levVal').textContent = st.lev + '×';
-  $$('#levpset button').forEach((b) => b.classList.toggle('on', +b.dataset.l === st.lev));
+  $$('#levpset button').forEach((b) => { b.classList.toggle('on', +b.dataset.l === st.lev); b.disabled = +b.dataset.l > st.oi.maxLev; });
   const usd = st.unit === 'usd', capP = maxPerp();
   $('#uShares').classList.toggle('on', !usd);
   $('#uUsd').classList.toggle('on', usd);
@@ -322,7 +331,7 @@ function renderTicket() {
     ];
   }
   $('#rows').innerHTML = rows.map(([cl, k, v]) => `<div class="r ${cl}"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
-  const closed = st.open ? '' : `<div class="warnbox"><i>!</i><span>US market closed — new perps are paused. ${lim ? 'Limit orders queue and open on reopen.' : 'You can still close open positions; the mark is the last close.'}</span></div>`;
+  const closed = st.open ? '' : `<div class="warnbox"><i>!</i><span>US market closed: new perps are capped at ${st.oi.maxLev}× until the open, because the price can gap when it reopens. ${lim ? 'A limit order above that fills after the open.' : 'Closing works as usual; the mark is the last close.'}</span></div>`;
   $('#notes').innerHTML = closed + `<div class="warnbox"><i>!</i><span>Isolated margin. If ${st.tk} ${isLong() ? 'falls' : 'rises'} to the liq. price you lose this margin. No funding; a 10%/yr borrow fee accrues to the pool while the position is open.</span></div>`;
   $('#qline').innerHTML = `<span>${st.lev}× ${st.side}${lim ? ' · limit' : ''}</span><span>Desk perp</span>`;
   setCta();
@@ -333,10 +342,10 @@ function setCta(label, lock) {
   cta.className = 'cta' + (lock ? ' locked' : '');
   if (label) { cta.textContent = label; cta.disabled = !!lock; return; }
   const lim = st.otype === 'limit';
-  if (!lim && !st.open) { cta.textContent = 'Market closed — perps paused'; cta.disabled = true; return; }
   if (!wallet.address) { cta.textContent = 'Connect wallet'; cta.disabled = false; return; }
   const m = mk();
   if (!m.ref) { cta.textContent = 'No price for this market'; cta.disabled = true; return; }
+  if (!lim && lastCallPassed(m.lastCallAt)) { cta.textContent = 'Last call has passed'; cta.disabled = true; return; }
   if (!(st.size >= MIN)) { cta.textContent = `Min ${MIN} ${sym()}`; cta.disabled = true; return; }
   if (st.size > MAXQ) { cta.textContent = `Max ${MAXQ} per position`; cta.disabled = true; return; }
   const px = lim ? st.limitPrice : m.ref;
@@ -406,7 +415,9 @@ function renderInfo() {
   try {
     renderTicket();
     await loadMarkets();
-    await Promise.all([loadReserve(), loadChg(), loadOI(), loadMarket()]);
+    runLastCall($('#mCall'), () => mk()?.lastCallAt);
+    mountTry($('#trybox'), () => st.tk);
+    await Promise.all([loadReserve(), loadChg(), loadMarket()]);
     chart.refresh();
     onWallet(() => loadAccount().catch(() => {}));
   } catch (e) {
@@ -414,6 +425,6 @@ function renderInfo() {
   }
   setInterval(() => chart.refresh(), 30000);
   setInterval(() => loadMarkets().catch(() => {}), 15000);
-  setInterval(() => { loadReserve().catch(() => {}); loadChg().catch(() => {}); loadOI().catch(() => {}); loadMarket().catch(() => {}); }, 20000);
+  setInterval(() => { loadReserve().catch(() => {}); loadChg().catch(() => {}); loadMarket().catch(() => {}); }, 20000);
   setInterval(() => { if (wallet.address) loadAccount().catch(() => {}); }, 12000);
 })();

@@ -1,6 +1,5 @@
 import { wallet, onWallet, faucet, balanceUSD, niceError, gnowebUrl, NET } from './lib/chain.js';
 import { mountHeader, toast, openConnect } from './lib/header.js';
-import { esc } from './lib/format.js';
 
 mountHeader('Faucet');
 const $ = (s) => document.querySelector(s);

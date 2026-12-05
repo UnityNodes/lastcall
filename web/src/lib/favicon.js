@@ -1,4 +1,4 @@
-// Tab icon: the Vita phoenix fades in on load.
+// Tab icon: the LastCall bell fades in on load.
 const S = 64;
 let ctx, link, img, alpha = 1;
 

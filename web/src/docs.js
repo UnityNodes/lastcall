@@ -1,11 +1,20 @@
-import { NET, MARKETS, symbolOf, gnowebUrl } from './lib/chain.js';
+import { NET, MARKETS, symbolOf, gnowebUrl, deskKeys } from './lib/chain.js';
 import { mountHeader } from './lib/header.js';
 
 mountHeader('Docs');
 
-const rows = [
-  ['Vita desk realm', `<a href="${gnowebUrl()}" target="_blank" rel="noopener">${NET.desk}</a>`],
+const contracts = [
+  ['LastCall desk realm', `<a href="${gnowebUrl()}" target="_blank" rel="noopener">${NET.desk}</a>`],
   ['Test USD', 'tUSD · GRC20, issued by the desk realm'],
   ...MARKETS.map((m) => [m.name, `${symbolOf(m.ticker)} · GRC20, issued by the desk realm`]),
 ];
-document.getElementById('ctr').innerHTML = rows.map(([n, a]) => `<tr><td>${n}</td><td class="mono">${a}</td></tr>`).join('');
+const table = document.getElementById('ctr');
+const draw = (rows) => { table.innerHTML = rows.map(([n, a]) => `<tr><td>${n}</td><td class="mono">${a}</td></tr>`).join(''); };
+draw(contracts);
+
+deskKeys().then(({ admin, updater, reserve }) => draw([
+  ...contracts,
+  ['Admin key', admin || '—'],
+  ['Price updater key', updater || '—'],
+  ['Desk reserve account', reserve || '—'],
+])).catch(() => {});

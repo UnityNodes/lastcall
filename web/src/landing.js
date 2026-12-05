@@ -11,7 +11,7 @@ initFavicon();
 window.CB = window.CB || {};
 window.CB.dark = theme() === 'dark';
 mountSwitch(document.getElementById('dnslot'));
-onTheme((t) => { window.CB.dark = t === 'dark'; window.CB.retheme?.(); });
+onTheme((t) => { window.CB.dark = t === 'dark'; });
 
 async function update() {
   const ms = await markets();

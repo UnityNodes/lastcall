@@ -1,12 +1,12 @@
 // Light / dark theme with an animated day-night switch. The initial theme is set by a tiny inline
 // script in each page's <head> (no flash); this module renders the switch and notifies listeners.
-const KEY = 'vita.theme';
+const KEY = 'lastcall.theme';
 const listeners = new Set();
 
 export const theme = () => document.documentElement.dataset.theme || 'light';
 export function onTheme(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
-export function setTheme(t) {
+function setTheme(t) {
   const root = document.documentElement;
   root.classList.add('theme-anim');
   root.dataset.theme = t;

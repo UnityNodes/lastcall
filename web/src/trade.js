@@ -2,9 +2,10 @@
 // is the counterparty at its reference price. Perps live on their own page (perp.html).
 // Every read/write is a real on-chain call through chain.js.
 import {
-  NET, MARKETS, markets, balanceUSD, stockBalance, reserveUSD, positions,
+  MARKETS, markets, balanceUSD, stockBalance, reserveUSD, positions,
   quote, buy, sell, marketOpen, avgEntry, wallet, onWallet, gnowebUrl, niceError,
 } from './lib/chain.js';
+import { runLastCall, lastCallPassed } from './lib/lastcall.js';
 import { mountHeader, toast, openConnect } from './lib/header.js';
 import { esc } from './lib/format.js';
 import { mountChart } from './lib/deskchart.js';
@@ -53,9 +54,8 @@ function drawSpotLines() {
     chart.setLines([]);
   }
 }
-const AVG_ON = /vitadesk8/.test(NET.desk); // AvgEntry needs the vitadesk8 realm
 async function loadAvg() {
-  st.avg = (AVG_ON && wallet.address) ? await avgEntry(st.tk, wallet.address).catch(() => 0) : 0;
+  st.avg = wallet.address ? await avgEntry(st.tk, wallet.address).catch(() => 0) : 0;
   drawSpotLines();
 }
 
@@ -96,7 +96,7 @@ function renderBar() {
   $('#sizeU').textContent = st.unit === 'usd' ? 'tUSD' : sym();
   $('#uShares').textContent = sym();
   const toPerp = $('#toPerp'); if (toPerp) toPerp.href = `perp.html?m=${st.tk}`;
-  document.title = `${sym()} — Vita`;
+  document.title = `${sym()} — LastCall`;
   renderInfo();
   chart.setMarket(st.tk, sym());
 }
@@ -199,6 +199,7 @@ function setCta(label, lock) {
   if (!wallet.address) { cta.textContent = 'Connect wallet'; cta.disabled = false; return; }
   const m = mk();
   if (!m.ref) { cta.textContent = 'No price for this market'; cta.disabled = true; return; }
+  if (lastCallPassed(m.lastCallAt)) { cta.textContent = 'Last call has passed'; cta.disabled = true; return; }
   if (!(st.size >= MIN)) { cta.textContent = `Min ${MIN} ${sym()}`; cta.disabled = true; return; }
   if (st.size > MAXQ) { cta.textContent = `Max ${MAXQ} per trade`; cta.disabled = true; return; }
   if (st.side === 'sell' && st.size > (st.shares[st.tk] || 0) + 1e-9) { cta.textContent = `Not enough ${sym()}`; cta.disabled = true; return; }
@@ -261,8 +262,8 @@ function renderInfo() {
     ['Underlying', `${sym()} · synthetic test token`],
     ['Reference', `${m.ticker} stock price (desk-set)`],
     ['Settlement', 'spot · instant mint / burn'],
-    ['Counterparty', 'the Vita desk'],
-    ['Collateral', '100% tUSD reserve'],
+    ['Counterparty', 'the LastCall desk'],
+    ['Payouts', 'tUSD desk reserve'],
     ['Fee', '0.30% each side, included'],
     ['Contracts', `<a href="${gnowebUrl()}" target="_blank" rel="noopener">View on gnoweb</a>`],
   ];
@@ -274,6 +275,7 @@ function renderInfo() {
   try {
     renderTicket();
     await loadMarkets();
+    runLastCall($('#mCall'), () => mk()?.lastCallAt);
     await loadReserve();
     loadMarket();
     chart.refresh();
