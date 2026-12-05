@@ -1,0 +1,274 @@
+// Gno chain layer for Vita: reads straight from the Onyx RPC (CORS is open,
+// no server needed) and writes through the Adena wallet. One desk realm is the
+// whole backend — no EVM, no desk server.
+
+export const NET = {
+  rpc: "https://rpc.onyx.testnets.gno.land",
+  chainId: "onyx-1",
+  desk: "gno.land/r/g1dhf7qvq8v8nx7vcr2huvgs2ppeujvc8caqcd2n/vitadesk7",
+  gnoweb: "https://onyx.testnets.gno.land",
+  faucet: "https://faucet.gno.land",
+  name: "Onyx testnet",
+};
+const MICRO = 1_000_000;
+
+export const MARKETS = [
+  { ticker: "NVDA", name: "NVIDIA" },
+  { ticker: "AAPL", name: "Apple" },
+  { ticker: "TSLA", name: "Tesla" },
+  { ticker: "MSFT", name: "Microsoft" },
+  { ticker: "AMZN", name: "Amazon" },
+];
+export const symbolOf = (t) => "s" + t;
+
+/* ---------------- RPC reads ---------------- */
+const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
+const unb64 = (s) => decodeURIComponent(escape(atob(s)));
+
+async function abci(path, data) {
+  const body = { jsonrpc: "2.0", id: "1", method: "abci_query",
+    params: { path, data: b64(data), height: "0", prove: false } };
+  const r = await fetch(NET.rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  const resp = j?.result?.response;
+  const rb = resp?.ResponseBase;
+  if (rb?.Error) throw new Error(rb.Log || "query error");
+  return rb?.Data ? unb64(rb.Data) : "";
+}
+// a realm panic comes back as an error log, not Data — surface it as null upstream
+const safe = (p) => p.then((v) => v).catch(() => null);
+
+export const qeval = (expr) => abci("vm/qeval", NET.desk + "." + expr);
+const firstInt = (s) => { const m = (s || "").match(/-?\d+/); return m ? Number(m[0]) : null; };
+
+/** Reference price in USD for a ticker, or null if unpriced. */
+export async function priceOf(ticker) {
+  const s = await safe(qeval(`GetPrice("${ticker}")`));
+  const n = firstInt(s);
+  return n == null ? null : n / MICRO;
+}
+
+/** Every market with its live reference price and outstanding supply (shares). */
+export async function markets() {
+  return Promise.all(MARKETS.map(async (m) => {
+    const [px, sup] = await Promise.all([
+      safe(qeval(`GetPrice("${m.ticker}")`)),
+      safe(qeval(`StockSupply("${m.ticker}")`)),
+    ]);
+    const p = firstInt(px);
+    return { ...m, symbol: symbolOf(m.ticker), ref: p == null ? null : p / MICRO, supply: (firstInt(sup) || 0) / MICRO };
+  }));
+}
+
+export async function balanceUSD(addr) { return (firstInt(await safe(qeval(`BalanceUSD("${addr}")`))) || 0) / MICRO; }
+export async function stockBalance(ticker, addr) { return (firstInt(await safe(qeval(`StockBalance("${ticker}","${addr}")`))) || 0) / MICRO; }
+export async function reserveUSD() { return (firstInt(await safe(qeval("DeskReserveUSD()"))) || 0) / MICRO; }
+
+/** Open positions (shares held) for an address, priced at the desk. */
+export async function positions(addr) {
+  const out = [];
+  for (const m of MARKETS) {
+    const sh = await stockBalance(m.ticker, addr);
+    if (sh > 0) {
+      const ref = await priceOf(m.ticker);
+      out.push({ ticker: m.ticker, symbol: symbolOf(m.ticker), name: m.name, shares: sh, ref, value: ref == null ? null : ref * sh });
+    }
+  }
+  return out;
+}
+
+/** Desk quote: tUSD cost to buy / proceeds to sell `shares` of a ticker. */
+export async function quote(side, ticker, shares) {
+  const units = Math.round(shares * MICRO);
+  const fn = side === "sell" ? "QuoteSell" : "QuoteBuy";
+  const n = firstInt(await safe(qeval(`${fn}("${ticker}",${units})`)));
+  return n == null ? null : n / MICRO;
+}
+
+/* ---------------- Adena wallet ---------------- */
+const listeners = new Set();
+export const wallet = { address: null };
+export const onWallet = (fn) => { listeners.add(fn); fn(wallet); return () => listeners.delete(fn); };
+const emit = () => listeners.forEach((f) => f(wallet));
+
+// gno.land wallets share ONE injected provider API: Adena defines `window.adena`,
+// and other Gno wallets (e.g. the open-source gno-mobile-wallet) implement the same
+// interface, so a single integration connects to any of them. These are the wallets
+// we point people at when none is installed.
+export const WALLETS = [
+  { name: "Adena", url: "https://www.adena.app/", note: "browser extension" },
+  { name: "Gno Mobile Wallet", url: "https://github.com/sunny-0x42/gno-mobile-wallet", note: "mobile + web" },
+];
+const provider = () => (typeof window !== "undefined" ? window.adena : null);
+export function hasWallet() { return !!provider(); }
+// some wallets inject their provider asynchronously after load; wait briefly
+async function waitForWallet(ms = 800) {
+  if (provider()) return provider();
+  return new Promise((res) => {
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      if (provider() || Date.now() - t0 > ms) { clearInterval(iv); res(provider()); }
+    }, 60);
+  });
+}
+
+export async function connect() {
+  const p = await waitForWallet();
+  if (!p) throw new Error("No Gno wallet detected. Install one, then reload.");
+  await p.AddEstablish("Vita");
+  const acc = await p.GetAccount();
+  const addr = acc?.data?.address;
+  if (!addr) throw new Error("No account from the wallet");
+  wallet.address = addr;
+  try { localStorage.setItem("cb.gno", "1"); } catch {}
+  emit();
+  return addr;
+}
+export function disconnect() {
+  wallet.address = null;
+  try { localStorage.removeItem("cb.gno"); } catch {}
+  emit();
+}
+// silent reconnect if the user linked a wallet before (wait for async injection)
+(async () => {
+  try { if (localStorage.getItem("cb.gno") !== "1") return; } catch { return; }
+  const p = await waitForWallet(1500);
+  if (!p) return;
+  try {
+    const acc = await p.GetAccount();
+    if (acc?.data?.address) { wallet.address = acc.data.address; emit(); }
+  } catch {}
+})();
+
+/** Call a desk function through the connected Gno wallet (signs + broadcasts). args: string[]. */
+export async function call(func, args, onStep) {
+  if (!wallet.address) throw new Error("Connect your wallet first");
+  const p = provider();
+  if (!p) throw new Error("No Gno wallet detected");
+  onStep?.("Confirm in your wallet…");
+  const res = await p.DoContract({
+    messages: [{ type: "/vm.m_call", value: {
+      caller: wallet.address, send: "", pkg_path: NET.desk, func, args,
+    }}],
+    gasFee: 1_000_000, gasWanted: 20_000_000,
+  });
+  const status = res?.status || res?.data?.status;
+  if (status && status !== "success") throw new Error(res?.message || "Transaction failed");
+  return res?.data?.hash || res?.data?.tx_hash || null;
+}
+
+export const buy = (ticker, shares, onStep) => call("Buy", [ticker, String(Math.round(shares * MICRO))], onStep);
+export const sell = (ticker, shares, onStep) => call("Sell", [ticker, String(Math.round(shares * MICRO))], onStep);
+export const faucet = (onStep) => call("FaucetUSD", [], onStep);
+
+/* ---------------- perps ---------------- */
+// Desk-counterparty perps: isolated margin in tUSD, mark = reference price, no funding.
+export const PERP = { feeBps: 10, feeRate: 0.001, maxLeverage: 10, maintRate: 0.1 };
+
+// qeval returns strings wrapped as (" ... " string); pull the quoted payload out.
+const unquote = (s) => { const m = (s || "").match(/"([\s\S]*)"/); return m ? m[1] : ""; };
+
+/** Open perp positions for an address, priced live at the desk. */
+export async function perps(addr) {
+  const str = unquote(await safe(qeval(`PerpsOf("${addr}")`)));
+  if (!str) return [];
+  return str.split(";").map((line) => {
+    const [id, ticker, side, size, entry, margin, mark, pnl, liq, sl, tp] = line.split(",");
+    const m = MARKETS.find((x) => x.ticker === ticker);
+    return {
+      id: Number(id), ticker, name: m ? m.name : ticker, symbol: symbolOf(ticker),
+      isLong: side === "L",
+      shares: Number(size) / MICRO,
+      entry: Number(entry) / MICRO,
+      margin: Number(margin) / MICRO,
+      mark: Number(mark) / MICRO,
+      pnl: Number(pnl) / MICRO,
+      liq: Number(liq) / MICRO,
+      stopLoss: Number(sl || 0) / MICRO,     // 0 = unset
+      takeProfit: Number(tp || 0) / MICRO,   // 0 = unset
+    };
+  });
+}
+
+/** Set/update/clear a position's stop-loss and take-profit (USD/share; 0 clears). */
+export const setStops = (id, slUsd, tpUsd, onStep) =>
+  call("SetStops", [String(id), String(Math.round((slUsd || 0) * MICRO)), String(Math.round((tpUsd || 0) * MICRO))], onStep);
+
+/** The caller's average spot entry price for a ticker (USD/share), or 0 if none held. */
+export async function avgEntry(ticker, addr) {
+  const n = firstInt(await safe(qeval(`AvgEntry("${ticker}","${addr}")`)));
+  return n == null ? 0 : n / MICRO;
+}
+
+/** Open a long/short perp: `shares` stock units backed by `marginUsd` tUSD. */
+export const openPerp = (ticker, isLong, shares, marginUsd, onStep) =>
+  call("OpenPerp", [ticker, isLong ? "true" : "false", String(Math.round(shares * MICRO)), String(Math.round(marginUsd * MICRO))], onStep);
+export const closePerp = (id, onStep) => call("ClosePerp", [String(id)], onStep);
+export const closePerpPart = (id, shares, onStep) => call("ClosePartial", [String(id), String(Math.round(shares * MICRO))], onStep);
+
+/* ---------------- limit orders ---------------- */
+// A limit queues an open: lock margin+fee now, open the perp when the oracle price
+// reaches the limit (long: at/below, short: at/above). The price bot is the keeper.
+export const placeLimit = (ticker, isLong, shares, marginUsd, limitPrice, onStep) =>
+  call("PlaceLimit", [ticker, isLong ? "true" : "false", String(Math.round(shares * MICRO)), String(Math.round(marginUsd * MICRO)), String(Math.round(limitPrice * MICRO))], onStep);
+export const cancelLimit = (id, onStep) => call("CancelLimit", [String(id)], onStep);
+/** Pending limit orders for an address. */
+export async function limitsOf(addr) {
+  const str = unquote(await safe(qeval(`LimitsOf("${addr}")`)));
+  if (!str) return [];
+  return str.split(";").map((line) => {
+    const [id, ticker, side, size, margin, limit, mark] = line.split(",");
+    const m = MARKETS.find((x) => x.ticker === ticker);
+    return {
+      id: Number(id), ticker, name: m ? m.name : ticker, symbol: symbolOf(ticker),
+      isLong: side === "L", shares: Number(size) / MICRO, margin: Number(margin) / MICRO,
+      limit: Number(limit) / MICRO, mark: Number(mark) / MICRO,
+    };
+  });
+}
+
+/** Whether the desk is accepting new perp opens (US market open, per the updater). */
+export async function marketOpen() {
+  const s = await safe(qeval("IsMarketOpen()"));
+  return /\btrue\b/.test(s || "");
+}
+
+/** Open-interest state for a market: long/short notional (tUSD), per-side cap, max leverage. */
+export async function oi(ticker) {
+  const s = unquote(await safe(qeval(`OIOf("${ticker}")`)));
+  const [long, short, cap, maxLev] = (s || "0,0,0,0").split(",").map((x) => Number(x) || 0);
+  return { long: long / MICRO, short: short / MICRO, cap: cap / MICRO, maxLev: maxLev || PERP.maxLeverage };
+}
+
+/* ---------------- liquidity pool (Earn) ---------------- */
+// Deposit tUSD to back the desk; earn its spot + perp fees pro-rata. Share-based
+// like an ERC-4626 vault: share price (tUSD/share) rises as fees accrue.
+export async function pool() {
+  const info = unquote(await safe(qeval("PoolInfo()")));
+  const [shares, assets, fees, reserve] = (info || "0,0,0,0").split(",").map((x) => Number(x) || 0);
+  const sp = firstInt(await safe(qeval("PoolSharePrice()")));
+  return {
+    shares,                                          // total shares outstanding (raw)
+    tvl: assets / MICRO,                             // tUSD in the pool
+    fees: fees / MICRO,                              // cumulative fees routed to LPs
+    reserve: reserve / MICRO,                        // desk reserve (tUSD)
+    sharePrice: (sp == null ? MICRO : sp) / MICRO,   // tUSD per share
+  };
+}
+/** One depositor's pool position: raw shares and their current tUSD value. */
+export async function poolOf(addr) {
+  const s = unquote(await safe(qeval(`PoolOf("${addr}")`)));
+  const [shares, assets] = (s || "0,0").split(",").map((x) => Number(x) || 0);
+  return { shares, value: assets / MICRO };
+}
+export const poolDeposit = (amountUsd, onStep) => call("PoolDeposit", [String(Math.round(amountUsd * MICRO))], onStep);
+export const poolWithdraw = (shares, onStep) => call("PoolWithdraw", [String(Math.round(shares))], onStep);
+
+export const gnowebUrl = (path = "") => `${NET.gnoweb}/${NET.desk.replace("gno.land/", "")}${path ? ":" + path : ""}`;
+export const niceError = (e) => {
+  const m = e?.message || String(e);
+  if (/rejected|denied|cancel/i.test(m)) return "You cancelled in Adena";
+  if (/no price/i.test(m)) return "No price for this market yet";
+  if (/InsufficientBalance|insufficient/i.test(m)) return "Not enough balance";
+  return m.split("\n")[0].slice(0, 160);
+};

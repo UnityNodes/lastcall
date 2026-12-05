@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>(function(){try{var t=localStorage.getItem('vita.theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faucet — Vita</title>
+<link rel="icon" href="/logo-128.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/src/app.css">
+<style>
+.fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.fgroup{background:var(--s1);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.fhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:16px 16px 12px;border-bottom:1px solid var(--line)}
+.fhead h2{margin:0;font-size:15px;font-weight:600}
+.fhead span{font:500 12px var(--mono);color:var(--ink-3)}
+.frow{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;min-height:56px;padding:8px 16px;border-bottom:1px solid var(--line)}
+.frow:last-child{border-bottom:0}
+.frow b{display:block;font-weight:600;font-size:13.5px}
+.frow small{display:block;color:var(--ink-3);font-size:12px;margin-top:2px}
+.frow a.sbtn,.frow button.sbtn{min-width:96px;text-align:center;text-decoration:none}
+.fnote{margin:14px 2px 0;color:var(--ink-3);font-size:12.5px;max-width:62ch}
+.fnote a{color:var(--ink-2);text-decoration:underline}
+@media (max-width:700px){.fgrid{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header id="top"></header>
+<main class="page">
+  <h1>Faucet</h1>
+  <div class="fgrid">
+    <section class="fgroup" aria-labelledby="gGnot">
+      <div class="fhead"><h2 id="gGnot">GNOT</h2><span>for gas</span></div>
+      <div id="gnotList"></div>
+    </section>
+    <section class="fgroup" aria-labelledby="gUsd">
+      <div class="fhead"><h2 id="gUsd">Test USD</h2><span>tUSD · to trade</span></div>
+      <div id="usdList"></div>
+    </section>
+  </div>
+  <p class="fnote">Stock tokens aren't claimed here — you mint them by buying on <a href="trade.html">Trade</a>, paying tUSD to the desk. Selling burns them back for tUSD.</p>
+</main>
+<script type="module" src="/src/faucet.js"></script>
+</body>
+</html>

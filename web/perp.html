@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>(function(){try{var t=localStorage.getItem('vita.theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perps — Vita</title>
+<link rel="icon" href="/logo-128.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/src/app.css">
+<style>
+#mkt td.px{cursor:pointer}
+.mpick .car{margin-left:4px}
+.chartbox{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.charthead{display:flex;align-items:baseline;gap:10px;font-size:14px;margin-bottom:8px}
+.charthead .sp{flex:1}
+.charthead b{font-weight:600}
+.charthead .ohlc{color:var(--ink-3);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tfs{display:flex;gap:2px}
+.tfs button{font-family:var(--mono,inherit);font-size:11.5px;color:var(--ink-3);padding:3px 8px;border-radius:7px;line-height:1;transition:background .15s,color .15s}
+.tfs button:hover{color:var(--ink)}
+.tfs button.on{background:var(--s3);color:var(--ink)}
+#chart{width:100%;height:220px}
+.chart-empty{height:220px;display:flex;align-items:center;justify-content:center;color:var(--ink-3);font-size:13px}
+.chart-empty[hidden]{display:none}
+.sizehead{display:flex;align-items:center;gap:8px}
+.unitsw{display:inline-flex;gap:2px;background:var(--s2);border-radius:7px;padding:2px}
+.unitsw button{padding:3px 9px;border-radius:5px;font:600 11px var(--mono,inherit);color:var(--ink-3);line-height:1.35;transition:background .15s,color .15s}
+.unitsw button.on{background:var(--s4);color:var(--ink)}
+.unitsw button:not(.on):hover{color:var(--ink)}
+.sizehead .aon{margin-left:auto}
+/* long/short ticket */
+.ls{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
+.ls button{padding:11px;border-radius:10px;font-weight:600;font-size:14.5px;background:var(--s2);color:var(--ink-2);transition:background .15s,color .15s}
+.ls button.long.on{background:var(--pos);color:#04120b}
+.ls button.short.on{background:var(--neg);color:#140404}
+.otabs{display:flex;gap:4px;background:var(--s2);border-radius:9px;padding:3px;margin-bottom:10px}
+.otabs button{flex:1;padding:7px;border-radius:7px;font-size:12.5px;font-weight:500;color:var(--ink-3)}
+.otabs button.on{background:var(--s4);color:var(--ink)}
+.otabs button:disabled{opacity:.5;cursor:default}
+.levrow{margin-top:8px}
+.limitrow{margin-top:8px}
+.limitrow[hidden]{display:none}
+.ordhd{font:600 12px var(--mono,inherit);color:var(--ink-3);padding:14px 2px 2px}
+.levrow input[type=range]{width:100%;margin-top:7px;accent-color:var(--accent)}
+.levpset{display:flex;gap:5px;margin-top:7px}
+.levpset button{flex:1;padding:5px;border-radius:7px;background:var(--s2);font:500 12px var(--mono);color:var(--ink-2)}
+.levpset button.on{background:var(--s4);color:var(--ink)}
+#ptab .sbtn{min-width:72px}
+.pclose{display:flex;gap:4px;justify-content:flex-end}
+.pclose .sbtn.mini{min-width:auto;padding:5px 8px;font-size:11.5px}
+.posempty{padding:22px 8px;color:var(--ink-3);font-size:13px;text-align:center}
+.stopsc{display:flex;gap:4px;align-items:center}
+.sin{width:58px;padding:5px 6px;border-radius:7px;background:var(--s2);border:1px solid var(--line);color:var(--ink);font:500 11.5px var(--mono,inherit);text-align:right}
+.sin::placeholder{color:var(--ink-3)}
+.sin.neg:focus{border-color:var(--neg);outline:none}
+.sin.pos:focus{border-color:var(--pos);outline:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <header id="top"></header>
+
+  <div class="mbar">
+    <div class="mpick"><button class="sym" id="symBtn" aria-haspopup="listbox" aria-expanded="false"><span id="symTxt">—</span><span class="car">▾</span></button><div class="mlist" id="mlist" role="listbox" hidden></div></div>
+    <div class="kv"><span class="k">Mark</span><span class="v"><span class="ref" id="mMark">—</span></span></div>
+    <div class="kv"><span class="k">24h</span><span class="v" id="mChg">—</span></div>
+    <div class="kv"><span class="k">OI L / S</span><span class="v" id="mOI">—</span></div>
+    <div class="kv"><span class="k">Max leverage</span><span class="v" id="mLev">10×</span></div>
+    <div class="kv"><span class="k">Liquidity</span><span class="v" id="mLiq">—</span></div>
+    <div class="kv"><span class="k">tUSD</span><span class="v" id="mcash">—</span></div>
+    <div class="kv"><span class="k">Market</span><span class="v" id="mState">—</span></div>
+  </div>
+
+  <div class="body">
+    <section class="left">
+      <div class="stage">
+        <div class="chartbox">
+          <div class="charthead"><b id="chSym">—</b><span class="num" id="chLast"></span><span class="num" id="chChg"></span><span class="ohlc" id="chOhlc"></span><span class="sp"></span><span class="tfs" id="tfs"></span></div>
+          <div id="chart"></div>
+          <div class="chart-empty" id="chEmpty" hidden>Collecting prices… run the price bot</div>
+        </div>
+        <div class="chainhead"><span>Positions</span><span class="sp"></span><span class="faint">isolated margin · mark = reference · 0.10% fee each side</span></div>
+        <div class="chainwrap"><div id="bpane"></div></div>
+      </div>
+    </section>
+
+    <aside class="right">
+      <div>
+        <div class="thead"><span class="nm" id="tname">—</span><span class="mk">Mark <b id="tmark">—</b></span></div>
+        <div class="ticket" id="ticket">
+          <div class="ls" id="ls"><button class="long on" data-s="long">Long</button><button class="short" data-s="short">Short</button></div>
+          <div class="otabs" id="otabs"><button class="on" data-o="market">Market</button><button data-o="limit">Limit</button></div>
+          <div class="sizehead"><span class="lb">Size</span><span class="unitsw" id="unitsw"><button type="button" data-u="shares" id="uShares" class="on">—</button><button type="button" data-u="usd" id="uUsd">tUSD</button></span><span class="aon" id="sizeMax">—</span></div>
+          <div class="sizebox"><input id="fSize" value="1" inputmode="decimal" aria-label="Size"><span id="sizeU">—</span></div>
+          <div class="sizenote" id="sizenote"></div>
+          <div class="ticks" id="ticks"><button data-pc=".25">25%</button><button data-pc=".5">50%</button><button data-pc=".75">75%</button><button data-pc="1">Max</button></div>
+          <div class="limitrow" id="limitrow" hidden><div class="sizehead"><span class="lb">Limit price</span><span class="aon" id="limHint"></span></div><div class="sizebox"><input id="fLimit" value="" inputmode="decimal" placeholder="0.00" aria-label="Limit price"><span>tUSD</span></div></div>
+          <div class="levrow" id="levrow"><div class="sizehead"><span class="lb">Leverage</span><span class="aon" id="levVal">2×</span></div><input type="range" id="lev" min="1" max="10" value="2" step="1" aria-label="Leverage"><div class="levpset" id="levpset"><button data-l="2">2×</button><button data-l="5">5×</button><button data-l="10">10×</button></div></div>
+          <div class="rows" id="rows"></div>
+          <div id="notes"></div>
+          <button class="cta" id="cta">Connect wallet</button>
+          <div class="qline" id="qline"></div>
+        </div>
+      </div>
+      <div>
+        <div class="ptabs" id="ptabs"><button data-q="info" class="on">Info</button></div>
+        <div class="ppane info" id="ppane-info"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+<script type="module" src="/src/perp.js"></script>
+</body>
+</html>

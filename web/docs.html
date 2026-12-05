@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>(function(){try{var t=localStorage.getItem('vita.theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs — Vita</title>
+<link rel="icon" href="/logo-128.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/src/app.css">
+<style>
+.dgrid{display:grid;grid-template-columns:200px minmax(0,720px);gap:48px;align-items:start}
+.toc{position:sticky;top:24px;display:grid;gap:2px;margin-left:-10px}
+.toc a{color:var(--ink-2);text-decoration:none;padding:6px 10px;border-radius:8px;font-weight:600;font-size:13.5px}
+.toc a:hover{background:var(--s2);color:var(--ink)}
+.doc section{padding:0 0 28px;margin-bottom:28px;border-bottom:1px solid var(--line);scroll-margin-top:20px}
+.doc section:last-child{border-bottom:0}
+.doc h2{font-size:22px;font-weight:600;letter-spacing:-.02em;margin:0 0 12px}
+.doc p,.doc li{font-size:15px;line-height:1.6;color:var(--ink-2);margin:0 0 10px}
+.doc ul,.doc ol{margin:0;padding-left:20px}
+.doc b{color:var(--ink);font-weight:600}
+.doc a{color:var(--accent)}
+.doc table{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+.doc th,.doc td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.doc th{color:var(--ink-3);font-weight:600;font-size:12.5px}
+.doc td.mono{font-family:var(--mono);font-size:12.5px;word-break:break-all}
+@media (max-width:860px){.dgrid{grid-template-columns:minmax(0,1fr);gap:16px}.toc{position:static;display:flex;flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<header id="top"></header>
+<main class="page">
+  <h1>Docs</h1>
+  <div class="dgrid">
+    <nav class="toc" aria-label="Sections">
+      <a href="#start">Get started</a><a href="#desk">The desk</a><a href="#trade">Trade</a><a href="#perps">Perps</a><a href="#earn">Earn</a><a href="#fees">Fees</a><a href="#tokens">Tokens</a><a href="#know">Good to know</a><a href="#contracts">Contracts</a><a href="#terms">Terms</a>
+    </nav>
+    <div class="doc">
+      <section id="start"><h2>Get started</h2>
+        <p>Vita is a spot desk for stock tokens on the <b>Gno Onyx testnet</b>. The stock tokens (sNVDA, sAAPL, sTSLA, sMSFT, sAMZN) and the tUSD you trade them with are GRC20 test assets with no real value, priced off live stock references.</p>
+        <ol>
+          <li><b>Connect Adena.</b> Install the <a href="https://adena.app" target="_blank" rel="noopener">Adena</a> wallet, then press Connect.</li>
+          <li><b>Get funds.</b> Open <a href="faucet.html">Faucet</a>: claim GNOT for gas from the Gno testnet faucet, and 10,000 tUSD from the desk.</li>
+          <li><b>Trade.</b> Go to <a href="trade.html">Trade</a>, pick a market, and buy or sell with the desk.</li>
+        </ol>
+      </section>
+      <section id="desk"><h2>The desk</h2>
+        <p>Every trade's counterparty is the <b>Vita desk</b> — one realm that holds a 100% tUSD reserve and issues the stock tokens. There is no order book and no other trader: the desk quotes both sides off one reference price per market, 24/7.</p>
+        <ul>
+          <li><b>Buy.</b> tUSD moves from your wallet to the desk, and the desk mints the stock token to you.</li>
+          <li><b>Sell.</b> The desk burns your stock token and pays tUSD from its reserve.</li>
+          <li><b>Reference price.</b> One price per market, set by the desk's updater. It is the mid used for both buying and selling.</li>
+        </ul>
+      </section>
+      <section id="trade"><h2>Trade</h2>
+        <p>On <a href="trade.html">Trade</a>, pick a market and a side, then type a size in shares. The ticket reads the exact tUSD figure straight from the desk — what you pay to buy, or receive to sell — including the fee.</p>
+        <p>Press <b>Buy</b> or <b>Sell</b> and confirm once in Adena. Settlement is one onchain call: the tokens move in the same block. There is no expiry and nothing to exercise — sell back to the desk whenever you like.</p>
+      </section>
+      <section id="fees"><h2>Fees</h2>
+        <p><b>0.30%</b> is charged on each side and is already included in the price you see before you confirm. Buying adds the fee on top of the reference value; selling takes it out of the proceeds.</p>
+        <p>Network gas is paid in GNOT and is a fraction of a cent on the testnet.</p>
+      </section>
+      <section id="tokens"><h2>Tokens</h2>
+        <p>Each stock token is a <b>GRC20</b> token issued by the desk realm and held in your own wallet. One token tracks one share of its reference stock, priced in micro-dollars (six decimals). <b>tUSD</b> is the test dollar you trade them with, also GRC20.</p>
+        <p>These are test tokens on a testnet. They are not shares, give no rights in any company, and have no real value. The desk holds their admin roles.</p>
+      </section>
+      <section id="perps"><h2>Perps</h2>
+        <p>Perpetual stock positions are live: go <b>long or short</b> with isolated tUSD margin, up to <b>10×</b> leverage. The desk is the counterparty and the mark is the reference price, so there is no order book. A <b>0.10%</b> fee applies on open and on close, and a <b>10%/yr borrow fee</b> accrues to the pool while the position is open.</p>
+        <p>Close any time (whole or partial) to settle margin plus profit, minus loss and fees. Attach a <b>stop-loss</b> and <b>take-profit</b> — drag them on the chart or type the price — and the desk keeper closes the position for you when the mark crosses. A position whose equity falls to <b>10%</b> of its margin can be liquidated by anyone. Place a <b>limit order</b> to open at a price you pick; the keeper fills it when the mark reaches that price.</p>
+      </section>
+      <section id="earn"><h2>Earn</h2>
+        <p>Provide tUSD to the <a href="earn.html">liquidity pool</a> that backs the desk. Depositors earn <b>100% of the desk's trading fees</b> — 0.30% per spot trade and 0.10% per perp — shared pro-rata by shares, like a vault. The share price rises as fees accrue; withdraw any time for your share of the pool.</p>
+      </section>
+      <section id="know"><h2>Good to know</h2>
+        <ul>
+          <li>The other side of every trade is the Vita desk. It quotes around the clock; the reference price is set by the desk.</li>
+          <li>Every market is fully collateralized by the desk's tUSD reserve. Your stock tokens live in your wallet, not in an escrow.</li>
+          <li>The site reads prices, balances and the reserve straight from the Onyx RPC — no backend server.</li>
+          <li>Trading fees go to the liquidity pool that backs the desk.</li>
+        </ul>
+      </section>
+      <section id="contracts"><h2>Contracts</h2>
+        <table><thead><tr><th>Contract</th><th>On Gno Onyx</th></tr></thead><tbody id="ctr"><tr><td colspan="2">Loading…</td></tr></tbody></table>
+      </section>
+      <section id="terms"><h2>Terms</h2>
+        <p>Vita runs on the Gno Onyx testnet. The stock tokens and tUSD are GRC20 test assets: they are not securities and grant no rights in any company. Stock names and prices are used only as a reference — Vita is an independent project, not affiliated with or endorsed by the companies referenced.</p>
+      </section>
+    </div>
+  </div>
+</main>
+<script type="module" src="/src/docs.js"></script>
+</body>
+</html>

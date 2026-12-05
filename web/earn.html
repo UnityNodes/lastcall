@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>(function(){try{var t=localStorage.getItem('vita.theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Earn — Vita</title>
+<link rel="icon" href="/logo-128.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/src/app.css">
+<style>
+.egrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);gap:16px;align-items:start}
+.ecard{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:18px}
+.ehead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:14px}
+.ehead h2{margin:0;font-size:15px;font-weight:600}
+.ehead span{font:500 12px var(--mono);color:var(--ink-3)}
+.etabs{display:flex;gap:4px;background:var(--s2);border-radius:10px;padding:4px;margin-bottom:14px}
+.etabs button{flex:1;padding:8px;border-radius:7px;font-size:13.5px;font-weight:500;color:var(--ink-3);transition:background .15s,color .15s}
+.etabs button.on{background:var(--s4);color:var(--ink)}
+.einput{display:flex;align-items:center;gap:8px;background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.einput input{flex:1;background:none;border:0;outline:0;font:600 22px var(--mono);color:var(--ink);min-width:0}
+.einput span{font:500 13px var(--mono);color:var(--ink-3)}
+.eticks{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.eticks button{padding:7px;border-radius:8px;background:var(--s2);font:500 12px var(--mono);color:var(--ink-2);transition:background .15s}
+.eticks button:hover{background:var(--s3)}
+.erows{margin:14px 0 4px}
+.erow{display:flex;justify-content:space-between;gap:12px;padding:7px 0;font-size:13.5px;border-top:1px solid var(--line)}
+.erow:first-child{border-top:0}
+.erow .k{color:var(--ink-3)}
+.erow .v{font:500 13.5px var(--mono);font-variant-numeric:tabular-nums}
+.cta{width:100%;margin-top:12px;padding:13px;border-radius:11px;background:var(--accent);color:#fff;font-size:15px;font-weight:600;transition:filter .15s,opacity .15s}
+.cta:hover{filter:brightness(1.07)}
+.cta:disabled{opacity:.5}
+.enote{margin:12px 2px 0;color:var(--ink-3);font-size:12.5px;line-height:1.5}
+.estats{margin:0}
+.estat{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.estat:first-child{border-top:0}
+.estat .lb{color:var(--ink-3);font-size:13px}
+.estat .vl{font:600 17px var(--mono);font-variant-numeric:tabular-nums}
+.estat .vl small{font-size:12px;color:var(--ink-3);font-weight:400;margin-left:3px}
+@media (max-width:760px){.egrid{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header id="top"></header>
+<main class="page">
+  <h1>Earn</h1>
+  <div class="egrid">
+    <section class="ecard" aria-labelledby="eT">
+      <div class="ehead"><h2 id="eT">Liquidity pool</h2><span id="eBal">—</span></div>
+      <div class="etabs" id="etabs"><button class="on" data-t="deposit">Deposit</button><button data-t="withdraw">Withdraw</button></div>
+      <div class="einput"><input id="eAmt" value="" inputmode="decimal" placeholder="0.00" aria-label="Amount in tUSD"><span>tUSD</span></div>
+      <div class="eticks" id="eticks"><button data-pc="0.25">25%</button><button data-pc="0.5">50%</button><button data-pc="0.75">75%</button><button data-pc="1">Max</button></div>
+      <div class="erows" id="erows"></div>
+      <button class="cta" id="eCta">Connect wallet</button>
+      <p class="enote">Pooled tUSD backs the desk and earns 100% of its trading fees — 0.30% per spot trade, 0.10% per perp. Withdraw any time for your share of the pool.</p>
+    </section>
+    <section class="ecard" aria-labelledby="pT">
+      <div class="ehead"><h2 id="pT">Pool</h2><span>live</span></div>
+      <div class="estats" id="estats"></div>
+    </section>
+  </div>
+</main>
+<script type="module" src="/src/earn.js"></script>
+</body>
+</html>

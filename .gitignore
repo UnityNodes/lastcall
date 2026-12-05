@@ -1,0 +1,17 @@
+# secrets / keys — never commit
+.gnokey/
+.gnokey.pass
+.env
+*.key
+
+# deps / build
+server/node_modules/
+web/node_modules/
+web/dist/
+node_modules/
+
+# local notes, not for the public repo
+local/
+JUDGING.md
+.stage/
+bot/data/
