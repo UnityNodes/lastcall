@@ -1,14 +1,27 @@
-# LastCall keeper
+# LastCall price updaters
 
-One Node process, no dependencies. Every cycle it:
+One Node process, no dependencies, run once per updater key. `ROLE=keeper` (the
+default) quotes and keeps the desk moving; `ROLE=quoter` only quotes, as the
+second updater the realm needs before it forms a price. On Onyx both run, each
+with its own key: the keeper takes Yahoo as primary, the quoter Nasdaq
+(`PRICE_PRIMARY`).
 
-1. fetches the five reference prices from Yahoo and checks each against Nasdaq; a quote the two disagree on by more than 2% (`PRICE_TOLERANCE`) is skipped, a quote only one of them returns is used;
-2. pushes the ones it kept in a single `SetPrices` transaction, and sets the market-hours flag (`SetMarketOpen`) from the regular US session, which caps new perps at 2× while it is closed;
-3. liquidates positions listed by `AllLiquidatable(offset, count)`, runs ready stops and limit orders, reading every list in pages of 200. Anyone can create orders that look ready and always abort, so each list gets at most 8 attempts and 30 seconds a cycle, untried ids go first and failed ones wait longer each time. A failed price push is retried twice, 30 seconds apart;
-4. writes `candles.json` for the charts.
+Every cycle an updater:
 
-If it stops, or every price source fails, nothing is pushed. After 10 minutes the
-realm refuses every trade that moves value.
+1. fetches the five reference prices from its primary source and checks each against the other; a quote the two disagree on by more than 2% (`PRICE_TOLERANCE`) is skipped, a quote only one of them returns is used;
+2. pushes the ones it kept in a single `SetPrices` transaction, stamped with the time the cycle started, and votes on market hours (`SetMarketOpen`) from the regular US session whenever its recorded vote (`MarketVoteOf`) differs;
+3. as the keeper, waits until the desk price has moved past this cycle (the realm forms it once the quorum has quoted), then fills what is ready: `ReadyOrders`, `ReadyCloses`, `ReadyStops`, `AllLiquidatable` and, while the market is closed, `Overleveraged` (positions above 2× to cut back), reading every list in pages of 200. Anyone can create orders that look ready and always abort, so each list gets at most 8 attempts and 30 seconds a cycle, untried ids go first and failed ones wait longer each time. A failed price push is retried twice, 30 seconds apart;
+4. as the keeper, writes `candles.json` for the charts.
+
+Cycles start on the wall clock: every `POLL_SEC` (60) while the market is open,
+every `POLL_CLOSED_SEC` (300) while it is closed. Every `DEMAND_SEC` (30) in
+between, each updater asks the Onyx indexer for the newest `OrderPlace` or
+`CloseRequest`; when there is a new one, all of them quote at that same mark, so
+a trade fills in about a minute even on a weekend and gas is spent only when
+someone trades.
+
+If the updaters stop, or every price source fails, no price forms. After 10
+minutes the realm refuses every fill, close, liquidation, stop and cut.
 
 ```bash
 cp bot/.env.example bot/.env
@@ -16,10 +29,12 @@ node bot/pricebot.mjs
 node --test bot/*.test.mjs
 ```
 
-The signing key is the realm's updater (`SetUpdater`), separate from the admin
-key. Keep its keybase and password file out of git; point `GNOKEY_HOME` and
-`GNOKEY_PASS_FILE` at them. On the server `ops/lastcall-keeper.service` copies
-them in at start and the process cannot read any home directory.
+Each signing key is a realm updater (`AddUpdater`, set by `deploy.sh`), separate
+from the admin key. Keep its keybase and password file out of git; point
+`GNOKEY_HOME` and `GNOKEY_PASS_FILE` at them, and `KEEPER_ADDR` at its address
+(low-gas log, faucet top-up, vote check). On the server
+`ops/lastcall-keeper.service` and `ops/lastcall-quoter.service` copy them in at
+start and the process cannot read any home directory.
 
 # Demo wallet service
 
@@ -30,14 +45,14 @@ Cloudflare.
 | Route | Does |
 |---|---|
 | `GET /api/try` | demo address, margin and leverage |
-| `POST /api/try` `{ticker, side}` | opens a $100, 2× perp and returns its id, block, transaction and a one-off close key |
-| `POST /api/try/close` `{id, key}` | closes that position |
+| `POST /api/try` `{ticker, side}` | places a $100, 2× perp order and returns the order id, block, transaction and a one-off close key; the position opens on the next desk price |
+| `POST /api/try/close` `{id, key}` | asks to close that position; it settles on the next desk price |
 
 The visitor chooses only the market and the side.
 The service runs as a throwaway systemd user (`DynamicUser`) that cannot see any home
 directory and receives only the demo keystore and its password as credentials.
 Requests that can be refused without the chain are refused before the queue, one
-request per client at a time, because the keeper shares the server's RPC allowance. Limits: 3 opens per client per
+request per client at a time, because the updaters share the server's RPC allowance. Limits: 3 opens per client per
 hour, 40 per day in total, 8 positions open at once, every position closed after
 10 minutes, one transaction at a time, and no new trades once the wallet holds
 less than 3 GNOT. It signs with its own key, never the realm's admin key.

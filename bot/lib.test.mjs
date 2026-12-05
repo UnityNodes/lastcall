@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadEnv, qevalString, parseRows, readyLimits, readyStops, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession } from './lib.mjs';
+import { loadEnv, qevalString, parseRows, idsOf, nextSlot, observedAtOf, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession, requestQuery, latestHeightOf } from './lib.mjs';
 
 test('reads env lines and strips quotes', () => {
   assert.deepEqual(loadEnv('# c\nPOLL_SEC=45\r\nKEY="a b"\nbad line\n'), { POLL_SEC: '45', KEY: 'a b' });
@@ -12,14 +12,20 @@ test('unwraps a qeval string result', () => {
   assert.equal(qevalString(''), '');
 });
 
-test('picks limits whose price was reached', () => {
-  const rows = parseRows('1,NVDA,L,100,99;2,NVDA,L,100,101;3,NVDA,S,100,101;4,NVDA,S,100,99');
-  assert.deepEqual(readyLimits(rows), ['1', '3']);
+test('takes the ids from a ready list', () => {
+  assert.deepEqual(idsOf(parseRows('4;7;12')), ['4', '7', '12']);
+  assert.deepEqual(idsOf(parseRows('')), []);
 });
 
-test('picks stops on either leg and side', () => {
-  const rows = parseRows('1,NVDA,L,90,0,89;2,NVDA,L,0,110,111;3,NVDA,L,90,110,100;4,NVDA,S,110,0,111;5,NVDA,S,0,90,89');
-  assert.deepEqual(readyStops(rows), ['1', '2', '4', '5']);
+test('cycles start on the wall clock so updaters quote together', () => {
+  assert.equal(nextSlot(1_000_030_500, 60), 1_000_080_000);
+  assert.equal(nextSlot(1_000_020_000, 60), 1_000_080_000);
+  assert.equal(nextSlot(1_000_000_000, 300), 1_000_200_000);
+});
+
+test('reads the observation time of a desk price', () => {
+  assert.equal(observedAtOf('(138810000 int64)\n(1796506244 int64)'), 1796506244);
+  assert.equal(observedAtOf(''), 0);
 });
 
 test('batches only positive quotes', () => {
@@ -91,4 +97,17 @@ test('market is open only in the regular session', () => {
   assert.equal(regularSession(null, 'Open'), true);
   assert.equal(regularSession(null, 'After-Hours'), false);
   assert.equal(regularSession(null, null), null);
+});
+
+test('asks the indexer only for requests that wait for a price', () => {
+  const q = requestQuery();
+  assert.match(q, /type: \{ eq: "OrderPlace" \}/);
+  assert.match(q, /type: \{ eq: "CloseRequest" \}/);
+  assert.match(q, /limit: 1/);
+});
+
+test('reads the newest request height', () => {
+  assert.equal(latestHeightOf({ data: { getTransactions: [{ block_height: 1651904 }] } }), 1651904);
+  assert.equal(latestHeightOf({ data: { getTransactions: null } }), 0);
+  assert.throws(() => latestHeightOf({ errors: [{ message: 'bad filter' }] }), /bad filter/);
 });

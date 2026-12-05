@@ -1,5 +1,5 @@
 [Unit]
-Description=LastCall keeper: price pushes, liquidations, stops and limit fills on gno.land onyx
+Description=LastCall keeper: price updater (Yahoo checked against Nasdaq) that also fills orders, closes, stops, liquidations and closing cuts on gno.land onyx
 After=network-online.target
 Wants=network-online.target
 

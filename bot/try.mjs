@@ -1,12 +1,14 @@
-// LastCall "try without a wallet": a localhost service that opens one small,
-// fixed-size perp on Onyx from a demo wallet, so a visitor sees a real trade
-// without installing anything. The visitor picks only the market and the side.
+// LastCall "try without a wallet": a localhost service that places one small,
+// fixed-size perp order on Onyx from a demo wallet, so a visitor sees a real
+// trade without installing anything. The visitor picks only the market and the
+// side. The order fills on the next desk price; the service follows it with
+// OrderStatus and hands the visitor's close key over to the position.
 
 import http from 'node:http';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { createGno } from './gno.mjs';
 import { qevalString, qevalInt, parseRows, parseUgnot, shouldTopUp } from './lib.mjs';
-import { parseOpen, parseClose, clientBucket, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer } from './trylib.mjs';
+import { parseOpen, parseClose, clientBucket, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle } from './trylib.mjs';
 
 const E = process.env;
 const need = (name) => { if (!E[name]) throw new Error(`${name} is not set`); return E[name]; };
@@ -42,8 +44,8 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 const now = () => Math.floor(Date.now() / 1000);
 
 function load() {
-  try { const s = JSON.parse(readFileSync(CFG.state, 'utf8')); return { usage: s.usage || {}, open: s.open || {} }; }
-  catch { return { usage: {}, open: {} }; }
+  try { const s = JSON.parse(readFileSync(CFG.state, 'utf8')); return { usage: s.usage || {}, open: s.open || {}, pending: s.pending || {} }; }
+  catch { return { usage: {}, open: {}, pending: {} }; }
 }
 let state = load();
 function save(next) {
@@ -62,7 +64,8 @@ function serial(job, counted = true) {
 }
 
 const gnot = async () => parseUgnot(await gno.abci(`bank/balances/${CFG.address}`, ''));
-const chainPositions = async () => parseRows(qevalString(await gno.qeval(`PerpsOf("${CFG.address}")`))).map(([id, ticker]) => ({ id: Number(id), ticker }));
+const chainPositions = async () => parseRows(qevalString(await gno.qeval(`PerpsOf("${CFG.address}")`))).map((r) => ({ id: Number(r[0]), ticker: r[1], closing: Number(r[11] || 0) }));
+const orderStatus = async (id) => qevalString(await gno.qeval(`OrderStatus(${Number(id)})`));
 const isFresh = async (ticker) => /\btrue\b/.test(await gno.qeval(`IsFresh("${ticker}")`));
 
 class Refusal extends Error {
@@ -70,7 +73,7 @@ class Refusal extends Error {
 }
 
 async function open({ ticker, side }, bucket) {
-  if (Object.keys(state.open).length >= CFG.maxOpen) throw new Refusal(429, 'the demo wallet is busy, try again in a few minutes');
+  if (Object.keys(state.open).length + Object.keys(state.pending).length >= CFG.maxOpen) throw new Refusal(429, 'the demo wallet is busy, try again in a few minutes');
   if (!await isFresh(ticker)) throw new Refusal(409, 'last call has passed: the price feed is quiet');
   if (await gnot() < CFG.gnotStop) throw new Refusal(503, 'the demo wallet is out of gas');
   const slot = takeSlot(state.usage, bucket, now(), CFG.rules);
@@ -81,22 +84,32 @@ async function open({ ticker, side }, bucket) {
   const size = demoSize(price, CFG.margin, CFG.leverage);
   const tx = parseTx(await gno.maketx('OpenPerp', [ticker, side === 'long', size, CFG.margin], CFG.gas));
   const key = newKey();
-  save({ ...state, open: { ...state.open, [tx.id]: { key, openedAt: now() } } });
-  log(`opened #${tx.id} ${ticker} ${side}`);
-  return { ...tx, key, ticker, side, address: CFG.address, closesInSec: CFG.ttlSec };
+  save({ ...state, pending: { ...state.pending, [tx.id]: { key, placedAt: now() } } });
+  log(`order #${tx.id} ${ticker} ${side}`);
+  return { order: tx.id, height: tx.height, hash: tx.hash, key, ticker, side, address: CFG.address, closesInSec: CFG.ttlSec };
+}
+
+async function follow() {
+  const ids = Object.keys(state.pending);
+  if (!ids.length) return;
+  const statuses = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await orderStatus(id)])));
+  const next = settle(state, statuses, now());
+  for (const [id, s] of Object.entries(statuses)) if (s !== 'pending') log(`order #${id} ${s}`);
+  save({ ...state, ...next });
 }
 
 async function close(id) {
   const tx = parseTx(await gno.maketx('ClosePerp', [id], CFG.gas));
   const { [id]: _closed, ...rest } = state.open;
   save({ ...state, open: rest });
-  log(`closed #${id}`);
+  log(`close requested #${id}`);
   return { height: tx.height, hash: tx.hash };
 }
 
 let lastTopUp = 0;
 async function sweep() {
-  const positions = await chainPositions();
+  await follow();
+  const positions = (await chainPositions()).filter((p) => !p.closing);
   save({ ...state, open: adopt(state.open, positions.map((p) => p.id), now()) });
   const due = new Set(expired(state.open, now(), CFG.ttlSec));
   const stale = new Set();
@@ -158,10 +171,11 @@ function requestOpen(wanted, bucket) {
   });
 }
 
-function requestClose({ id, key }, bucket) {
+async function requestClose({ id, key }, bucket) {
   const mine = () => {
-    if (!sameKey(state.open[id]?.key, key)) throw new Refusal(404, 'that position is already closed or not yours');
+    if (!sameKey(state.open[id]?.key, key)) throw new Refusal(404, 'that position is already closing, closed or not yours');
   };
+  if (!state.open[id] && Object.keys(state.pending).length) await serial(follow, false);
   mine();
   return admitted(bucket, 6, () => serial(() => { mine(); return close(id); }));
 }
@@ -197,3 +211,4 @@ function tick() {
 }
 tick();
 setInterval(tick, 60_000);
+setInterval(() => { if (Object.keys(state.pending).length) serial(follow, false).catch((e) => log(`follow failed: ${e.message.slice(0, 160)}`)); }, 5_000);

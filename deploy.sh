@@ -22,8 +22,10 @@ tx() {
 
 fee() { echo "$(( $1 / 1000 * 12 / 10 ))ugnot"; }
 
-echo "addpkg $PKG"
-tx addpkg -pkgpath "$PKG" -pkgdir "$STAGE" -gas-wanted "$ADDPKG_GAS" -gas-fee "$(fee "$ADDPKG_GAS")"
+if [ "${SKIP_ADDPKG:-0}" != "1" ]; then
+  echo "addpkg $PKG"
+  tx addpkg -pkgpath "$PKG" -pkgdir "$STAGE" -gas-wanted "$ADDPKG_GAS" -gas-fee "$(fee "$ADDPKG_GAS")"
+fi
 
 if [ "${SKIP_SEED:-0}" != "1" ]; then
   echo "waiting for the package to go live"
@@ -34,7 +36,24 @@ if [ "${SKIP_SEED:-0}" != "1" ]; then
   tx call -pkgpath "$PKG" -func SeedUSD -args "$SEED_USD" -gas-wanted 20000000 -gas-fee "$(fee 20000000)"
 fi
 
-if [ -n "${UPDATER:-}" ]; then
-  echo "price updater -> $UPDATER"
-  tx call -pkgpath "$PKG" -func SetUpdater -args "$UPDATER" -gas-wanted 10000000 -gas-fee "$(fee 10000000)"
+if [ -n "${UPDATERS:-}" ]; then
+  call() { tx call -pkgpath "$PKG" -func "$1" "${@:2}" -gas-wanted 10000000 -gas-fee "$(fee 10000000)"; }
+  current() { "$GNOKEY" query vm/qeval -data "$PKG.Updaters()" -remote "$REMOTE" | sed -n 's/^data: ("\(.*\)" string)$/\1/p'; }
+  IFS=, read -ra WANT <<< "$UPDATERS"
+  for u in "${WANT[@]}"; do
+    if ! current | tr , '\n' | grep -qx "$u"; then
+      echo "price updater + $u"
+      call AddUpdater -args "$u"
+    fi
+  done
+  QUORUM="${QUORUM:-${#WANT[@]}}"
+  echo "quorum $QUORUM"
+  call SetQuorum -args "$QUORUM"
+  for u in $(current | tr , ' '); do
+    if ! printf '%s\n' "${WANT[@]}" | grep -qx "$u"; then
+      echo "price updater - $u"
+      call RemoveUpdater -args "$u"
+    fi
+  done
+  echo "updaters: $(current)"
 fi

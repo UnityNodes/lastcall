@@ -11,22 +11,11 @@ export const qevalString = (raw) => (raw || '').match(/\("([\s\S]*)" string\)/)?
 
 export const parseRows = (s) => (s ? s.split(';').map((line) => line.split(',')) : []);
 
-export function readyLimits(rows) {
-  return rows
-    .filter(([, , side, limit, mark]) => (side === 'L' ? Number(mark) <= Number(limit) : Number(mark) >= Number(limit)))
-    .map((r) => r[0]);
-}
+export const idsOf = (rows) => rows.map((r) => r[0]).filter(Boolean);
 
-export function readyStops(rows) {
-  return rows
-    .filter(([, , side, sl, tp, mark]) => {
-      const [stop, take, m] = [Number(sl), Number(tp), Number(mark)];
-      return side === 'L'
-        ? (stop > 0 && m <= stop) || (take > 0 && m >= take)
-        : (stop > 0 && m >= stop) || (take > 0 && m <= take);
-    })
-    .map((r) => r[0]);
-}
+export const nextSlot = (nowMs, everySec) => (Math.floor(nowMs / 1000 / everySec) + 1) * everySec * 1000;
+
+export const observedAtOf = (raw) => Number([...(raw || '').matchAll(/\((\d+) int64\)/g)][1]?.[1] ?? 0);
 
 export const qevalInt = (raw) => Number((raw || '').match(/\((\d+) int(?:64)?\)/)?.[1] ?? 0);
 
@@ -81,4 +70,17 @@ export function noteResult(failures, key, ok, now) {
 export function dropGone(failures, label, ids) {
   const live = new Set(ids.map((id) => `${label}:${id}`));
   return Object.fromEntries(Object.entries(failures).filter(([key]) => !key.startsWith(`${label}:`) || live.has(key)));
+}
+
+export const REQUEST_EVENTS = ['OrderPlace', 'CloseRequest'];
+
+export function requestQuery() {
+  const types = REQUEST_EVENTS.map((t) => `{ type: { eq: "${t}" } }`).join(', ');
+  return `query($desk: String!) { getTransactions(where: { success: { eq: true }, response: { events: { GnoEvent: { pkg_path: { eq: $desk }, _or: [${types}] } } } }, order: { heightAndIndex: DESC }, limit: 1) { block_height } }`;
+}
+
+export function latestHeightOf(reply) {
+  if (reply?.errors?.length) throw new Error(`indexer: ${reply.errors[0].message}`);
+  const h = reply?.data?.getTransactions?.[0]?.block_height;
+  return Number.isSafeInteger(h) ? h : 0;
 }

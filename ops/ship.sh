@@ -20,12 +20,12 @@ sudo install -d -m 0755 /etc/lastcall
 echo "PKGPATH=$PKG" | sudo tee /etc/lastcall/pkg.env >/dev/null
 
 # Each service gets only its own keystore, copied in at start; neither sees $HOME.
-for svc in keeper try; do
+for svc in keeper quoter try; do
   tar -C "$KEYS/$svc-keys" -cf - . | sudo sh -c "umask 077; cat > /etc/lastcall/$svc-keys.tar"
   sudo install -m 0600 "$KEYS/$svc.password" "/etc/lastcall/$svc.password"
 done
 
-UNITS=(lastcall-keeper lastcall-try)
+UNITS=(lastcall-keeper lastcall-quoter lastcall-try)
 for unit in "${UNITS[@]}"; do
   sudo install -m 0644 "$ROOT/ops/$unit.service" "/etc/systemd/system/$unit.service"
 done

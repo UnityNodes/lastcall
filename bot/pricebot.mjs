@@ -1,17 +1,23 @@
-// LastCall keeper: pushes reference prices to the desk realm on Onyx in one
-// batched transaction per cycle, writes OHLC candles for the Trade chart, and
-// executes ready limit orders, stops and liquidations.
+// LastCall keeper: pushes this updater's quotes to the desk realm on Onyx in one
+// batched transaction per cycle and votes on market hours. With ROLE=keeper (the
+// default) it also writes OHLC candles for the charts and, once the desk price
+// has moved past this cycle, fills orders, closes, stops, liquidations and the
+// closed-market cuts. ROLE=quoter only quotes, for a second updater.
 //
-// A quote is only pushed when it was fetched this cycle and the two sources do
-// not disagree. Otherwise the realm's quote ages out and the desk stops trading
-// on its own.
+// Cycles start on the wall clock (every POLL_SEC while the market is open,
+// POLL_CLOSED_SEC while it is closed), so updaters on the same schedule quote
+// within seconds of each other and the realm can form a price from them. Every
+// DEMAND_SEC in between, each updater asks the Onyx indexer whether a new order
+// or close request is waiting; if so all of them quote at that same mark, so a
+// trade fills in about a minute even while the market is closed, and gas is
+// spent only when someone trades.
 //
 // Config: bot/.env (see .env.example). Run: node bot/pricebot.mjs
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { loadEnv, parseRows, readyLimits, readyStops, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession } from './lib.mjs';
+import { loadEnv, parseRows, idsOf, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession, nextSlot, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
 import { createGno } from './gno.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -27,15 +33,20 @@ const CFG = {
   key: ENV.GNOKEY_KEY || 'keeper',
   remote: ENV.REMOTE || 'https://rpc.onyx.testnets.gno.land:443',
   chainId: ENV.CHAINID || 'onyx-1',
-  pkgpath: ENV.PKGPATH || 'gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v3',
+  pkgpath: ENV.PKGPATH || 'gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v4',
+  role: ENV.ROLE || 'keeper',
+  primary: ENV.PRICE_PRIMARY || 'yahoo',
   tolerance: Number(ENV.PRICE_TOLERANCE || 0.02),
-  pollSec: Number(ENV.POLL_SEC || 180),
+  pollSec: Number(ENV.POLL_SEC || 60),
+  pollClosedSec: Number(ENV.POLL_CLOSED_SEC || 300),
+  demandSec: Number(ENV.DEMAND_SEC || 30),
+  indexer: ENV.INDEXER_URL || 'https://indexer.onyx.testnets.gno.land/graphql/query',
   address: ENV.KEEPER_ADDR || '',
   faucetUrl: ENV.FAUCET_URL || '',
   balanceFloor: Number(ENV.BALANCE_FLOOR_UGNOT || 25_000_000),
   tickers: (ENV.TICKERS || 'NVDA,AAPL,TSLA,MSFT,AMZN').split(',').map((s) => s.trim()).filter(Boolean),
   gasWanted: Number(ENV.GAS_WANTED || 40_000_000),
-  priceGasWanted: Number(ENV.PRICE_GAS_WANTED || 12_000_000),
+  priceGasWanted: Number(ENV.PRICE_GAS_WANTED || 16_000_000),
   dailyEverySec: Number(ENV.DAILY_EVERY_SEC || 3600),
   candlesOut: ENV.CANDLES_OUT || join(ROOT, 'web', 'public', 'candles.json'),
 };
@@ -173,17 +184,58 @@ async function fetchTicker(ticker, prev, wantDaily) {
   let second = { price: null, status: null };
   try { second = await fromNasdaq(ticker); }
   catch (e) { log(`nasdaq ${ticker} failed: ${e.message}`); }
-  const checked = checkedPrice(price, second.price, CFG.tolerance);
+  const [first, check] = CFG.primary === 'nasdaq' ? [second.price, price] : [price, second.price];
+  const checked = checkedPrice(first, check, CFG.tolerance);
   if (checked == null && price > 0 && second.price > 0) log(`${ticker}: yahoo $${price} and nasdaq $${second.price} disagree, skipping`);
   return { price: checked, open: regularSession(state, second.status), candles: { i: intra || prev?.i || [], d: daily || prev?.d || [] } };
 }
 
 let store = loadStore();
 let lastDaily = 0;
+let lastVote = null;
+let marketOpen = true;
 
-async function cycle() {
-  const started = Math.floor(Date.now() / 1000);
-  const wantDaily = started - lastDaily >= CFG.dailyEverySec;
+async function recordedVote() {
+  if (!CFG.address) return lastVote;
+  try {
+    const v = qevalString(await qeval(`MarketVoteOf("${CFG.address}")`));
+    return v === 'open' ? true : v === 'closed' ? false : null;
+  } catch { return lastVote; }
+}
+
+async function vote(open) {
+  if (open == null || open === (await recordedVote())) return;
+  try {
+    await maketx('SetMarketOpen', [open ? 'true' : 'false'], CFG.priceGasWanted);
+    lastVote = open;
+    log(`voted market ${open ? 'open' : 'closed'}`);
+  } catch (e) { log(`market vote failed: ${e.message}`); }
+}
+
+async function deskPriceAt(ticker) {
+  return observedAtOf(await qeval(`GetPrice("${ticker}")`));
+}
+
+async function waitForDeskPrice(ticker, since) {
+  const deadline = Date.now() + 45_000;
+  while (Date.now() < deadline) {
+    try { if ((await deskPriceAt(ticker)) >= since) return true; } catch {}
+    await sleep(3000);
+  }
+  return false;
+}
+
+async function act() {
+  await execute('order', 'OrderCount()', 'ReadyOrders', idsOf, 'FillOrder');
+  await execute('close', 'OpenPerpCount()', 'ReadyCloses', idsOf, 'FillClose');
+  await execute('stop', 'OpenPerpCount()', 'ReadyStops', idsOf, 'TriggerStop');
+  await execute('liquidation', 'OpenPerpCount()', 'AllLiquidatable', idsOf, 'Liquidate');
+  await execute('delever', 'OpenPerpCount()', 'Overleveraged', idsOf, 'Delever');
+}
+
+async function cycle(started) {
+  const keeper = CFG.role === 'keeper';
+  const wantDaily = keeper && started - lastDaily >= CFG.dailyEverySec;
   const prices = {};
   let open = null;
   for (const ticker of CFG.tickers) {
@@ -196,31 +248,61 @@ async function cycle() {
   if (wantDaily) lastDaily = started;
 
   const batch = quoteBatch(prices);
+  let pushed = false;
   if (!batch) log('no fresh quote from any source, pushing nothing');
-  else if (await pushPrices(batch, Math.floor(Date.now() / 1000))) {
-    log(`prices ${Object.entries(prices).map(([t, v]) => `${t} $${(v / MICRO).toFixed(2)}`).join(' · ')}`);
+  else if (await pushPrices(batch, started)) {
+    pushed = true;
+    log(`quoted ${Object.entries(prices).map(([t, v]) => `${t} $${(v / MICRO).toFixed(2)}`).join(' · ')}`);
   }
+  await vote(open);
+  try { marketOpen = /\btrue\b/.test(await qeval('IsMarketOpen()')); } catch {}
+  if (!keeper) return;
 
-  if (open != null) {
-    try {
-      if (/\btrue\b/.test(await qeval('IsMarketOpen()')) !== open) {
-        await maketx('SetMarketOpen', [open ? 'true' : 'false'], CFG.priceGasWanted);
-        log(`market ${open ? 'open' : 'closed'}`);
-      }
-    } catch (e) { log(`market flag failed: ${e.message}`); }
-  }
-
-  await execute('liquidation', 'OpenPerpCount()', 'AllLiquidatable', (rows) => rows.map((r) => r[0]), 'Liquidate');
-  await execute('stop', 'OpenPerpCount()', 'AllStops', readyStops, 'TriggerStop');
-  await execute('limit', 'LimitCount()', 'AllLimits', readyLimits, 'TriggerLimit');
   writeStore(store, started);
+  const first = Object.keys(prices)[0];
+  if (pushed && first && !(await waitForDeskPrice(first, started))) log('desk price did not move this cycle, other updaters are late');
+  await act();
   await watchBalance();
 }
 
-log(`keeper starting · yahoo checked against nasdaq · every ${CFG.pollSec}s · ${CFG.tickers.join(',')} · ${CFG.pkgpath}`);
+async function latestRequest() {
+  const r = await fetch(CFG.indexer, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ query: requestQuery(), variables: { desk: CFG.pkgpath } }),
+    signal: timeout(),
+  });
+  if (!r.ok) throw new Error(`indexer ${r.status}`);
+  return latestHeightOf(await r.json());
+}
+
+let servedRequest = await latestRequest().catch(() => 0);
+
+async function requested() {
+  try {
+    const h = await latestRequest();
+    if (h <= servedRequest) return false;
+    servedRequest = h;
+    return true;
+  } catch { return false; }
+}
+
+async function waitForCycle(every) {
+  const due = nextSlot(Date.now(), every);
+  while (Date.now() < due) {
+    const step = every > CFG.demandSec ? Math.min(nextSlot(Date.now(), CFG.demandSec), due) : due;
+    await sleep(step - Date.now());
+    if (Date.now() < due && (await requested())) return 'a new request';
+  }
+  return null;
+}
+
+log(`${CFG.role} starting · ${CFG.primary} checked against ${CFG.primary === 'nasdaq' ? 'yahoo' : 'nasdaq'} · every ${CFG.pollSec}s open, ${CFG.pollClosedSec}s closed, ${CFG.demandSec}s on a new request · ${CFG.tickers.join(',')} · ${CFG.pkgpath}`);
 for (;;) {
-  const t0 = Date.now();
-  await cycle().catch((e) => log('cycle error', e.message));
+  const every = marketOpen ? CFG.pollSec : CFG.pollClosedSec;
+  const why = ENV.ONCE === '1' ? null : await waitForCycle(every);
+  if (why) log(`quoting early for ${why}`);
+  const started = Math.floor(Date.now() / 1000);
+  await cycle(started).catch((e) => log('cycle error', e.message));
   if (ENV.ONCE === '1') break;
-  await sleep(Math.max(5_000, CFG.pollSec * 1000 - (Date.now() - t0)));
 }

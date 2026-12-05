@@ -73,3 +73,14 @@ export function claimer() {
   };
 }
 
+
+export function settle({ open, pending }, statuses, now) {
+  const filled = Object.entries(statuses)
+    .map(([order, status]) => [order, status.match(/^filled:(\d+)$/)?.[1]])
+    .filter(([, pid]) => pid);
+  const gone = new Set(Object.entries(statuses).filter(([, s]) => s !== 'pending').map(([order]) => order));
+  return {
+    open: { ...open, ...Object.fromEntries(filled.map(([order, pid]) => [pid, { key: pending[order].key, openedAt: now }])) },
+    pending: Object.fromEntries(Object.entries(pending).filter(([order]) => !gone.has(order))),
+  };
+}
