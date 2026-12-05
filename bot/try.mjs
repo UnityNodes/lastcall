@@ -1,0 +1,199 @@
+// LastCall "try without a wallet": a localhost service that opens one small,
+// fixed-size perp on Onyx from a demo wallet, so a visitor sees a real trade
+// without installing anything. The visitor picks only the market and the side.
+
+import http from 'node:http';
+import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { createGno } from './gno.mjs';
+import { qevalString, qevalInt, parseRows, parseUgnot, shouldTopUp } from './lib.mjs';
+import { parseOpen, parseClose, clientBucket, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer } from './trylib.mjs';
+
+const E = process.env;
+const need = (name) => { if (!E[name]) throw new Error(`${name} is not set`); return E[name]; };
+const CFG = {
+  address: need('DEMO_ADDR'),
+  port: Number(E.TRY_PORT || 3481),
+  state: E.TRY_STATE || '/var/lib/lastcall-try/state.json',
+  faucetUrl: E.FAUCET_URL || '',
+  margin: 100_000_000,
+  leverage: 2,
+  ttlSec: 600,
+  maxOpen: 8,
+  rules: { perClient: Number(E.TRY_PER_CLIENT || 3), windowSec: 3600, perDay: Number(E.TRY_PER_DAY || 40) },
+  attemptRules: { perClient: 6, windowSec: 600, perDay: 500 },
+  closesPerSweep: 3,
+  gas: 40_000_000,
+  gnotStop: 3_000_000,
+  gnotFloor: 15_000_000,
+  usdFloor: 1_000_000_000,
+};
+
+const gno = createGno({
+  gnokey: E.GNOKEY || 'gnokey',
+  home: need('GNOKEY_HOME'),
+  pass: readFileSync(need('GNOKEY_PASS_FILE'), 'utf8').trim(),
+  key: E.GNOKEY_KEY || 'trader',
+  remote: E.REMOTE || 'https://rpc.onyx.testnets.gno.land:443',
+  chainId: E.CHAINID || 'onyx-1',
+  pkgpath: need('PKGPATH'),
+});
+
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+const now = () => Math.floor(Date.now() / 1000);
+
+function load() {
+  try { const s = JSON.parse(readFileSync(CFG.state, 'utf8')); return { usage: s.usage || {}, open: s.open || {} }; }
+  catch { return { usage: {}, open: {} }; }
+}
+let state = load();
+function save(next) {
+  state = next;
+  writeFileSync(`${CFG.state}.tmp`, JSON.stringify(state), { mode: 0o600 });
+  renameSync(`${CFG.state}.tmp`, CFG.state);
+}
+
+let queue = Promise.resolve();
+let waiting = 0;
+function serial(job, counted = true) {
+  if (counted) waiting += 1;
+  const run = queue.then(job).finally(() => { if (counted) waiting -= 1; });
+  queue = run.catch(() => {});
+  return run;
+}
+
+const gnot = async () => parseUgnot(await gno.abci(`bank/balances/${CFG.address}`, ''));
+const chainPositions = async () => parseRows(qevalString(await gno.qeval(`PerpsOf("${CFG.address}")`))).map(([id, ticker]) => ({ id: Number(id), ticker }));
+const isFresh = async (ticker) => /\btrue\b/.test(await gno.qeval(`IsFresh("${ticker}")`));
+
+class Refusal extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+async function open({ ticker, side }, bucket) {
+  if (Object.keys(state.open).length >= CFG.maxOpen) throw new Refusal(429, 'the demo wallet is busy, try again in a few minutes');
+  if (!await isFresh(ticker)) throw new Refusal(409, 'last call has passed: the price feed is quiet');
+  if (await gnot() < CFG.gnotStop) throw new Refusal(503, 'the demo wallet is out of gas');
+  const slot = takeSlot(state.usage, bucket, now(), CFG.rules);
+  save({ ...state, usage: slot.usage });
+  if (!slot.ok) throw new Refusal(429, slot.reason);
+  if (qevalInt(await gno.qeval(`BalanceUSD("${CFG.address}")`)) < CFG.usdFloor) await gno.maketx('FaucetUSD', [], CFG.gas);
+  const price = Number((await gno.qeval(`GetPrice("${ticker}")`)).match(/\((\d+) int64\)/)[1]);
+  const size = demoSize(price, CFG.margin, CFG.leverage);
+  const tx = parseTx(await gno.maketx('OpenPerp', [ticker, side === 'long', size, CFG.margin], CFG.gas));
+  const key = newKey();
+  save({ ...state, open: { ...state.open, [tx.id]: { key, openedAt: now() } } });
+  log(`opened #${tx.id} ${ticker} ${side}`);
+  return { ...tx, key, ticker, side, address: CFG.address, closesInSec: CFG.ttlSec };
+}
+
+async function close(id) {
+  const tx = parseTx(await gno.maketx('ClosePerp', [id], CFG.gas));
+  const { [id]: _closed, ...rest } = state.open;
+  save({ ...state, open: rest });
+  log(`closed #${id}`);
+  return { height: tx.height, hash: tx.hash };
+}
+
+let lastTopUp = 0;
+async function sweep() {
+  const positions = await chainPositions();
+  save({ ...state, open: adopt(state.open, positions.map((p) => p.id), now()) });
+  const due = new Set(expired(state.open, now(), CFG.ttlSec));
+  const stale = new Set();
+  for (const ticker of new Set(positions.filter((p) => due.has(p.id)).map((p) => p.ticker))) {
+    if (!await isFresh(ticker)) stale.add(ticker);
+  }
+  const closable = positions.filter((p) => due.has(p.id) && !stale.has(p.ticker)).slice(0, CFG.closesPerSweep);
+  for (const { id } of closable) {
+    await close(id).catch((e) => log(`close #${id} failed: ${e.message}`));
+  }
+  if (CFG.faucetUrl && shouldTopUp({ balance: await gnot(), floor: CFG.gnotFloor, now: now(), lastTry: lastTopUp, everySec: 3600 })) {
+    lastTopUp = now();
+    log(await gno.requestFaucet(CFG.faucetUrl, CFG.address));
+  }
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    if (!/^application\/json\b/.test(req.headers['content-type'] || '')) return reject(new Refusal(415, 'send application/json'));
+    const chunks = [];
+    let bytes = 0;
+    req.on('data', (d) => {
+      bytes += d.length;
+      if (bytes > 256) { reject(new Refusal(413, 'body too large')); return; }
+      chunks.push(d);
+    });
+    req.on('error', reject);
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new Refusal(400, 'bad JSON')); } });
+  });
+}
+
+function reply(res, status, body) {
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+const parsed = (fn, body) => { try { return fn(body); } catch (e) { throw new Refusal(400, e.message); } };
+
+const claim = claimer();
+let attempts = {};
+
+async function admitted(bucket, limit, job) {
+  if (waiting >= limit) throw new Refusal(429, 'the demo wallet is busy, try again shortly');
+  const release = claim(bucket);
+  if (!release) throw new Refusal(429, 'one request at a time, please');
+  try { return await job(); } finally { release(); }
+}
+
+// Everything that can be refused without the chain is refused here, before the
+// queue: the keeper shares this server's RPC allowance.
+function requestOpen(wanted, bucket) {
+  const quota = takeSlot(state.usage, bucket, now(), CFG.rules);
+  if (!quota.ok) throw new Refusal(429, quota.reason);
+  return admitted(bucket, 3, () => {
+    const attempt = takeSlot(attempts, bucket, now(), CFG.attemptRules);
+    attempts = attempt.usage;
+    if (!attempt.ok) throw new Refusal(429, 'too many requests, come back later');
+    return serial(() => open(wanted, bucket));
+  });
+}
+
+function requestClose({ id, key }, bucket) {
+  const mine = () => {
+    if (!sameKey(state.open[id]?.key, key)) throw new Refusal(404, 'that position is already closed or not yours');
+  };
+  mine();
+  return admitted(bucket, 6, () => serial(() => { mine(); return close(id); }));
+}
+
+async function route(req) {
+  if (req.method === 'GET' && req.url === '/api/try') return { address: CFG.address, margin: CFG.margin, leverage: CFG.leverage };
+  if (req.method !== 'POST') throw new Refusal(404, 'not found');
+  const bucket = clientBucket(req.headers['x-client-ip']);
+  if (req.url === '/api/try') return requestOpen(parsed(parseOpen, await readJson(req)), bucket);
+  if (req.url === '/api/try/close') return requestClose(parsed(parseClose, await readJson(req)), bucket);
+  throw new Refusal(404, 'not found');
+}
+
+const server = http.createServer((req, res) => {
+  route(req).then((body) => reply(res, 200, body)).catch((e) => {
+    if (e instanceof Refusal) return reply(res, e.status, { error: e.message });
+    log(`${req.method} ${req.url} failed: ${e.message}`);
+    const desk = e.message.match(/desk: [^\n"]+/)?.[0];
+    reply(res, desk ? 409 : 502, { error: desk || 'the chain did not accept the trade, try again' });
+  });
+});
+server.requestTimeout = 20_000;
+server.headersTimeout = 10_000;
+server.listen(CFG.port, '127.0.0.1', () => log(`try service on 127.0.0.1:${CFG.port} · ${CFG.address}`));
+
+let sweeping = false;
+function tick() {
+  if (sweeping) return;
+  sweeping = true;
+  serial(sweep, false)
+    .catch((e) => log(`sweep failed: ${e.message.slice(0, 160)}`))
+    .finally(() => (sweeping = false));
+}
+tick();
+setInterval(tick, 60_000);

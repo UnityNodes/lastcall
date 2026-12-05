@@ -1,0 +1,38 @@
+[Unit]
+Description=LastCall try-without-a-wallet: one small perp from a demo wallet on gno.land onyx
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+Environment=DEMO_ADDR=g1ura8prpq2y899r5qdytcpdqp8yurml63q2sqwv
+Environment=GNOKEY=/opt/lastcall/gnokey
+Environment=GNOKEY_HOME=/run/lastcall-try
+Environment=HOME=/run/lastcall-try
+Environment=FAUCET_URL=https://faucet-agent.onyx.testnets.gno.land/fund
+EnvironmentFile=/etc/lastcall/pkg.env
+Environment=GNOKEY_PASS_FILE=/run/lastcall-try/password
+ExecStartPre=+/bin/sh -c 'cd /run/lastcall-try/ && tar -xf /etc/lastcall/try-keys.tar --no-same-owner && install -m 0400 /etc/lastcall/try.password password && chown -R --reference=. .'
+ExecStart=/opt/lastcall/node /opt/lastcall/bot/try.mjs
+Restart=always
+RestartSec=10
+RuntimeDirectory=lastcall-try
+RuntimeDirectoryMode=0700
+StateDirectory=lastcall-try
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
