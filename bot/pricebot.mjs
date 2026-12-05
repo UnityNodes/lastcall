@@ -1,76 +1,71 @@
-// Vita price bot — pushes real stock reference prices to the desk realm on Onyx,
-// and writes real OHLC candles to web/public/candles.json for the Trade chart.
+// LastCall keeper: pushes reference prices to the desk realm on Onyx in one
+// batched transaction per cycle, writes OHLC candles for the Trade chart, and
+// executes ready limit orders, stops and liquidations.
 //
-// Each cycle, per ticker: fetch Yahoo (one call gives the last price AND intraday
-// OHLC candles), SetPrice(ticker, microUSD, observedAt) on-chain with the updater
-// key, and store the candles. If a FINNHUB_KEY is set it is preferred for the live
-// price (more reliable); Yahoo still supplies the candle history.
+// A quote is only pushed when it was fetched this cycle and the two sources do
+// not disagree. Otherwise the realm's quote ages out and the desk stops trading
+// on its own.
 //
 // Config: bot/.env (see .env.example). Run: node bot/pricebot.mjs
-// No external deps — Node 18+ global fetch + child_process for gnokey.
 
-import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, openSync, closeSync, unlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { randomUUID } from 'node:crypto';
+import { loadEnv, parseRows, readyLimits, readyStops, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession } from './lib.mjs';
+import { createGno } from './gno.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
 
-function loadEnv() {
-  const env = { ...process.env };
-  const f = join(HERE, '.env');
-  if (existsSync(f)) {
-    for (const line of readFileSync(f, 'utf8').split(/\r?\n/)) {
-      const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-      if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, '');
-    }
-  }
-  return env;
-}
-const ENV = loadEnv();
+const envFile = join(HERE, '.env');
+const ENV = { ...(existsSync(envFile) ? loadEnv(readFileSync(envFile, 'utf8')) : {}), ...process.env };
 
 const CFG = {
-  gnokey: ENV.GNOKEY || 'D:\\dev\\go\\bin\\gnokey.exe',
-  home: join(ROOT, '.gnokey'),
-  passFile: join(ROOT, '.gnokey.pass'),
-  key: ENV.GNOKEY_KEY || 'deskdev',
+  gnokey: ENV.GNOKEY || 'gnokey',
+  home: ENV.GNOKEY_HOME || join(ROOT, '.gnokey'),
+  passFile: ENV.GNOKEY_PASS_FILE || join(ROOT, '.gnokey.pass'),
+  key: ENV.GNOKEY_KEY || 'keeper',
   remote: ENV.REMOTE || 'https://rpc.onyx.testnets.gno.land:443',
   chainId: ENV.CHAINID || 'onyx-1',
-  pkgpath: ENV.PKGPATH || 'gno.land/r/g1dhf7qvq8v8nx7vcr2huvgs2ppeujvc8caqcd2n/vitadesk7',
-  finnhubKey: ENV.FINNHUB_KEY || '',
-  pollSec: Number(ENV.POLL_SEC || 45),
+  pkgpath: ENV.PKGPATH || 'gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v3',
+  tolerance: Number(ENV.PRICE_TOLERANCE || 0.02),
+  pollSec: Number(ENV.POLL_SEC || 180),
+  address: ENV.KEEPER_ADDR || '',
+  faucetUrl: ENV.FAUCET_URL || '',
+  balanceFloor: Number(ENV.BALANCE_FLOOR_UGNOT || 25_000_000),
   tickers: (ENV.TICKERS || 'NVDA,AAPL,TSLA,MSFT,AMZN').split(',').map((s) => s.trim()).filter(Boolean),
-  interval: ENV.INTERVAL || '5m',
-  range: ENV.RANGE || '5d',
-  forceOpen: ENV.FORCE_MARKET_OPEN !== '0', // desk runs 24/7 by default; set FORCE_MARKET_OPEN=0 to honor real US market hours
-  candlesOut: join(ROOT, 'web', 'public', 'candles.json'),
+  gasWanted: Number(ENV.GAS_WANTED || 40_000_000),
+  priceGasWanted: Number(ENV.PRICE_GAS_WANTED || 12_000_000),
+  dailyEverySec: Number(ENV.DAILY_EVERY_SEC || 3600),
+  candlesOut: ENV.CANDLES_OUT || join(ROOT, 'web', 'public', 'candles.json'),
 };
 
 const MICRO = 1_000_000;
 const pass = readFileSync(CFG.passFile, 'utf8').trim();
 const log = (...a) => console.log(new Date().toISOString(), ...a);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const timeout = () => AbortSignal.timeout(15_000);
+const gno = createGno({ ...CFG, pass });
+const { abci, qeval } = gno;
+const maketx = (funcName, args, gasWanted = CFG.gasWanted) => gno.maketx(funcName, args, gasWanted);
 
-// --- price sources ---
-async function fromFinnhub(ticker) {
-  const r = await fetch(`https://finnhub.io/api/v1/quote?symbol=${ticker}&token=${CFG.finnhubKey}`);
-  if (!r.ok) throw new Error(`finnhub ${r.status}`);
-  const j = await r.json();
-  if (!(j?.c > 0)) throw new Error('finnhub no price');
-  return j.c;
+async function fromNasdaq(ticker) {
+  const r = await fetch(`https://api.nasdaq.com/api/quote/${ticker}/info?assetclass=stocks`, {
+    headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' },
+    signal: timeout(),
+  });
+  if (!r.ok) throw new Error(`nasdaq ${r.status}`);
+  const d = (await r.json())?.data;
+  return { price: parseDollars(d?.primaryData?.lastSalePrice), status: d?.marketStatus || null };
 }
-// Yahoo gives the last price and the OHLC candle array in one call.
-// query1 is the reliable host (query2 now 404s); no key needed, but it
-// rate-limits under burst, so cycle() spaces the tickers out.
+
 const YAHOO_HOSTS = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
 async function fromYahoo(ticker, interval, range) {
   let j = null, lastErr = 'yahoo unreachable';
   for (const host of YAHOO_HOSTS) {
     try {
       const url = `https://${host}/v8/finance/chart/${ticker}?interval=${interval}&range=${range}`;
-      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: timeout() });
       if (!r.ok) { lastErr = `yahoo ${r.status}`; continue; }
       j = await r.json();
       break;
@@ -90,157 +85,142 @@ async function fromYahoo(ticker, interval, range) {
   return { price: price > 0 ? price : null, candles, state: res?.meta?.marketState || null };
 }
 
-// --- on-chain writes via gnokey ---
-function maketx(funcName, callArgs) {
-  return new Promise((resolve, reject) => {
-    const args = ['maketx', 'call', '-insecure-password-stdin', '-pkgpath', CFG.pkgpath, '-func', funcName];
-    for (const a of callArgs) args.push('-args', String(a));
-    args.push('-gas-fee', '1000000ugnot', '-gas-wanted', '20000000', '-broadcast',
-      '-chainid', CFG.chainId, '-remote', CFG.remote, '-home', CFG.home, CFG.key);
-    // gnokey's -insecure-password-stdin reads the password from a redirected stdin;
-    // feed it via a temp file (piping stdin.write gives "invalid account password").
-    const feed = join(tmpdir(), `vitafeed_${randomUUID()}.txt`);
-    writeFileSync(feed, pass + '\r\n');
-    const fd = openSync(feed, 'r');
-    const done = () => { try { closeSync(fd); } catch {} try { unlinkSync(feed); } catch {} };
-    const p = spawn(CFG.gnokey, args, { windowsHide: true, stdio: [fd, 'pipe', 'pipe'] });
-    let out = '', err = '';
-    p.stdout.on('data', (d) => (out += d));
-    p.stderr.on('data', (d) => (err += d));
-    p.on('close', (code) => {
-      done();
-      const all = out + err;
-      if (code === 0 && !/--= Error =--/.test(all)) resolve(all);
-      else reject(new Error(((all.match(/Data:\s*(.+)/) || [])[1] || `exit ${code}`).trim().slice(0, 200)));
-    });
-    p.on('error', (e) => { done(); reject(e); });
-  });
-}
-const setPrice = (ticker, microValue, observedAt) => maketx('SetPrice', [ticker, microValue, observedAt]);
-const setMarketOpen = (open) => maketx('SetMarketOpen', [open ? 'true' : 'false']);
+let lastTopUp = 0;
 
-// read-only eval against the realm (same abci_query the frontend uses)
-async function qeval(expr) {
-  const data = Buffer.from(`${CFG.pkgpath}.${expr}`).toString('base64');
-  const body = { jsonrpc: '2.0', id: '1', method: 'abci_query', params: { path: 'vm/qeval', data, height: '0', prove: false } };
-  const r = await fetch(CFG.remote, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const j = await r.json();
-  const rb = j?.result?.response?.ResponseBase;
-  if (rb?.Error) throw new Error(rb.Log || 'query error');
-  return rb?.Data ? Buffer.from(rb.Data, 'base64').toString('utf8') : '';
+async function watchBalance() {
+  if (!CFG.address) return;
+  try {
+    const balance = parseUgnot(await abci(`bank/balances/${CFG.address}`, ''));
+    const now = Math.floor(Date.now() / 1000);
+    if (!shouldTopUp({ balance, floor: CFG.balanceFloor, now, lastTry: lastTopUp, everySec: 3600 })) return;
+    log(`gas low: ${(balance / MICRO).toFixed(2)} GNOT`);
+    if (!CFG.faucetUrl) return;
+    lastTopUp = now;
+    log(await gno.requestFaucet(CFG.faucetUrl, CFG.address));
+  } catch (e) { log(`balance check failed: ${e.message.slice(0, 160)}`); }
 }
 
-// keeper: open any limit order whose trigger price has been reached
-async function keeperStep() {
-  let raw;
-  try { raw = await qeval('AllLimits()'); } catch (e) { log(`keeper read failed: ${e.message}`); return; }
-  const m = (raw || '').match(/"([\s\S]*)"/);
-  const str = m ? m[1] : '';
-  if (!str) return;
-  const ready = [];
-  for (const line of str.split(';')) {
-    const [id, , side, limit, mark] = line.split(',');
-    const long = side === 'L', lim = Number(limit), mk = Number(mark);
-    if ((long && mk <= lim) || (!long && mk >= lim)) ready.push(Number(id));
+const PAGE = 200;
+
+async function readAll(count, list) {
+  const rows = [];
+  for (const offset of pageOffsets(qevalInt(await qeval(count)), PAGE)) {
+    rows.push(...parseRows(qevalString(await qeval(`${list}(${offset},${PAGE})`))));
   }
-  for (const id of ready) {
-    try { await maketx('TriggerLimit', [String(id)]); log(`triggered limit #${id}`); }
-    catch (e) { log(`trigger #${id} failed: ${e.message}`); }
+  return rows;
+}
+
+const EXEC_BUDGET_MS = 30_000;
+const EXEC_MAX = 8;
+let failures = {};
+
+async function execute(label, count, list, pick, func) {
+  let ids;
+  try { ids = pick(await readAll(count, list)); }
+  catch (e) { log(`${label} read failed: ${e.message.slice(0, 160)}`); return; }
+  failures = dropGone(failures, label, ids);
+  const deadline = Date.now() + EXEC_BUDGET_MS;
+  for (const id of planAttempts(ids, failures, label, Math.floor(Date.now() / 1000), EXEC_MAX)) {
+    if (Date.now() >= deadline) break;
+    let ok = false;
+    try { await maketx(func, [id]); ok = true; log(`${label} #${id} executed`); }
+    catch (e) { log(`${label} #${id} failed: ${e.message}`); }
+    failures = noteResult(failures, `${label}:${id}`, ok, Math.floor(Date.now() / 1000));
     await sleep(1500);
   }
 }
 
-// keeper: close any open position whose stop-loss or take-profit has been reached.
-// Runs every cycle (stops protect positions 24/7, like liquidations).
-async function keeperStopsStep() {
-  let raw;
-  try { raw = await qeval('AllStops()'); } catch (e) { log(`stops read failed: ${e.message}`); return; }
-  const m = (raw || '').match(/"([\s\S]*)"/);
-  const str = m ? m[1] : '';
-  if (!str) return;
-  const ready = [];
-  for (const line of str.split(';')) {
-    const [id, , side, sl, tp, mark] = line.split(',');
-    const long = side === 'L', SL = Number(sl), TP = Number(tp), mk = Number(mark);
-    const hit = long
-      ? (SL > 0 && mk <= SL) || (TP > 0 && mk >= TP)
-      : (SL > 0 && mk >= SL) || (TP > 0 && mk <= TP);
-    if (hit) ready.push(Number(id));
+const PUSH_TRIES = 3;
+const PUSH_RETRY_MS = 30_000;
+
+async function pushPrices(batch, observedAt) {
+  for (let attempt = 1; attempt <= PUSH_TRIES; attempt++) {
+    try { await maketx('SetPrices', [batch, observedAt], CFG.priceGasWanted); return true; }
+    catch (e) { log(`SetPrices failed (try ${attempt}/${PUSH_TRIES}): ${e.message}`); }
+    if (attempt < PUSH_TRIES && ENV.ONCE !== '1') await sleep(PUSH_RETRY_MS);
   }
-  for (const id of ready) {
-    try { await maketx('TriggerStop', [String(id)]); log(`triggered stop #${id}`); }
-    catch (e) { log(`stop #${id} failed: ${e.message}`); }
-    await sleep(1500);
-  }
+  return false;
 }
 
-// Timeframe presets the Trade chart offers. `src` points at a stored series
-// (i = intraday 5m, d = daily 1d); `bars` = how many trailing bars to show
-// (0 = all). The bot fetches the two raw series; the UI slices these.
 const TF = [
-  { k: '1D', src: 'i', bars: 78 },  // ~1 US session of 5m bars
-  { k: '1W', src: 'i', bars: 0 },   // the full 5-day intraday series
+  { k: '1D', src: 'i', bars: 78 },
+  { k: '1W', src: 'i', bars: 0 },
   { k: '1M', src: 'd', bars: 22 },
   { k: '3M', src: 'd', bars: 66 },
-  { k: '1Y', src: 'd', bars: 0 },   // the full 1-year daily series
+  { k: '1Y', src: 'd', bars: 0 },
 ];
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// --- candles.json ---
 function loadStore() {
   try { const j = JSON.parse(readFileSync(CFG.candlesOut, 'utf8')); return { candles: j.candles || {}, live: j.live || {} }; }
   catch { return { candles: {}, live: {} }; }
 }
 function writeStore(store, ts) {
   mkdirSync(dirname(CFG.candlesOut), { recursive: true });
-  writeFileSync(CFG.candlesOut, JSON.stringify({ updated: ts, tf: TF, live: store.live, candles: store.candles }));
+  const tmp = `${CFG.candlesOut}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ updated: ts, tf: TF, live: store.live, candles: store.candles }));
+  renameSync(tmp, CFG.candlesOut);
 }
 
-// --- loop ---
-const store = loadStore();
+async function fetchTicker(ticker, prev, wantDaily) {
+  let price = null, intra = null, daily = null, state = null;
+  try { const y = await fromYahoo(ticker, '5m', '5d'); price = y.price; state = y.state; if (y.candles.length) intra = y.candles; }
+  catch (e) { log(`yahoo 5m ${ticker} failed: ${e.message}`); }
+  if (wantDaily || !prev?.d?.length) {
+    await sleep(1200);
+    try { const y = await fromYahoo(ticker, '1d', '1y'); price ??= y.price; if (y.candles.length) daily = y.candles; }
+    catch (e) { log(`yahoo 1d ${ticker} failed: ${e.message}`); }
+  }
+  let second = { price: null, status: null };
+  try { second = await fromNasdaq(ticker); }
+  catch (e) { log(`nasdaq ${ticker} failed: ${e.message}`); }
+  const checked = checkedPrice(price, second.price, CFG.tolerance);
+  if (checked == null && price > 0 && second.price > 0) log(`${ticker}: yahoo $${price} and nasdaq $${second.price} disagree, skipping`);
+  return { price: checked, open: regularSession(state, second.status), candles: { i: intra || prev?.i || [], d: daily || prev?.d || [] } };
+}
+
+let store = loadStore();
+let lastDaily = 0;
 
 async function cycle() {
-  const ts = Math.floor(Date.now() / 1000);
-  let mState = null; // US market state from Yahoo (REGULAR / CLOSED / PRE / POST)
-  for (const tk of CFG.tickers) {
-    let price = null, intra = null, daily = null;
-    // intraday 5m (last price + 1D/1W chart + market state)
-    try { const y = await fromYahoo(tk, '5m', '5d'); if (y.price != null) price = y.price; if (y.candles.length) intra = y.candles; if (y.state) mState = y.state; }
-    catch (e) { log(`yahoo 5m ${tk} failed: ${e.message}`); }
-    await sleep(3500); // space calls; Yahoo keyless 404s under burst
-    // daily 1d (1M/3M/1Y chart)
-    try { const y = await fromYahoo(tk, '1d', '1y'); if (price == null && y.price != null) price = y.price; if (y.candles.length) daily = y.candles; }
-    catch (e) { log(`yahoo 1d ${tk} failed: ${e.message}`); }
-    if (CFG.finnhubKey) { try { price = await fromFinnhub(tk); } catch (e) { log(`finnhub ${tk} failed: ${e.message}`); } }
-    if (price == null) price = store.live[tk] ?? null; // keep last good
-
-    const prev = store.candles[tk] || {};
-    store.candles[tk] = { i: intra || prev.i || [], d: daily || prev.d || [] };
-
-    if (price == null) { log(`${tk} skipped (no price)`); }
-    else {
-      try {
-        await setPrice(tk, Math.round(price * MICRO), ts);
-        store.live[tk] = price;
-        const ni = store.candles[tk].i.length, nd = store.candles[tk].d.length;
-        log(`SetPrice ${tk} = $${price.toFixed(2)} · ${ni} intraday / ${nd} daily`);
-      } catch (e) { log(`${tk} SetPrice failed: ${e.message}`); }
-    }
-    await sleep(3500);
+  const started = Math.floor(Date.now() / 1000);
+  const wantDaily = started - lastDaily >= CFG.dailyEverySec;
+  const prices = {};
+  let open = null;
+  for (const ticker of CFG.tickers) {
+    const got = await fetchTicker(ticker, store.candles[ticker], wantDaily);
+    store = { candles: { ...store.candles, [ticker]: got.candles }, live: got.price == null ? store.live : { ...store.live, [ticker]: got.price } };
+    if (got.price != null) prices[ticker] = Math.round(got.price * MICRO);
+    open ??= got.open;
+    await sleep(1200);
   }
-  // push market open/closed: forced 24/7 for demos, or the real state (REGULAR = open)
-  const open = CFG.forceOpen ? true : (mState ? mState === 'REGULAR' : null);
+  if (wantDaily) lastDaily = started;
+
+  const batch = quoteBatch(prices);
+  if (!batch) log('no fresh quote from any source, pushing nothing');
+  else if (await pushPrices(batch, Math.floor(Date.now() / 1000))) {
+    log(`prices ${Object.entries(prices).map(([t, v]) => `${t} $${(v / MICRO).toFixed(2)}`).join(' · ')}`);
+  }
+
   if (open != null) {
-    try { await setMarketOpen(open); log(`market ${open ? 'OPEN' : 'closed'}${CFG.forceOpen ? ' (forced)' : ` (${mState})`}`); }
-    catch (e) { log(`SetMarketOpen failed: ${e.message}`); }
+    try {
+      if (/\btrue\b/.test(await qeval('IsMarketOpen()')) !== open) {
+        await maketx('SetMarketOpen', [open ? 'true' : 'false'], CFG.priceGasWanted);
+        log(`market ${open ? 'open' : 'closed'}`);
+      }
+    } catch (e) { log(`market flag failed: ${e.message}`); }
   }
-  if (open) { await keeperStep(); } // execute ready limit orders while the market is open
-  await keeperStopsStep();           // close positions whose SL/TP was hit (24/7)
-  writeStore(store, ts);
+
+  await execute('liquidation', 'OpenPerpCount()', 'AllLiquidatable', (rows) => rows.map((r) => r[0]), 'Liquidate');
+  await execute('stop', 'OpenPerpCount()', 'AllStops', readyStops, 'TriggerStop');
+  await execute('limit', 'LimitCount()', 'AllLimits', readyLimits, 'TriggerLimit');
+  writeStore(store, started);
+  await watchBalance();
 }
 
-log(`price bot starting · price=${CFG.finnhubKey ? 'finnhub(+yahoo)' : 'yahoo (no key)'} · candles=yahoo 5m/5d + 1d/1y · every ${CFG.pollSec}s · ${CFG.tickers.join(',')}`);
-if (!CFG.finnhubKey) log('note: no FINNHUB_KEY — Yahoo only; it rate-limits under sustained polling. Add a free key in bot/.env.');
-await cycle();
-if (ENV.ONCE === '1') { log('done (ONCE)'); process.exit(0); }
-setInterval(() => cycle().catch((e) => log('cycle error', e.message)), CFG.pollSec * 1000);
+log(`keeper starting · yahoo checked against nasdaq · every ${CFG.pollSec}s · ${CFG.tickers.join(',')} · ${CFG.pkgpath}`);
+for (;;) {
+  const t0 = Date.now();
+  await cycle().catch((e) => log('cycle error', e.message));
+  if (ENV.ONCE === '1') break;
+  await sleep(Math.max(5_000, CFG.pollSec * 1000 - (Date.now() - t0)));
+}

@@ -1,0 +1,84 @@
+export function loadEnv(text) {
+  return Object.fromEntries(
+    text.split(/\r?\n/)
+      .map((line) => line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/))
+      .filter(Boolean)
+      .map((m) => [m[1], m[2].replace(/^["']|["']$/g, '')]),
+  );
+}
+
+export const qevalString = (raw) => (raw || '').match(/\("([\s\S]*)" string\)/)?.[1] ?? '';
+
+export const parseRows = (s) => (s ? s.split(';').map((line) => line.split(',')) : []);
+
+export function readyLimits(rows) {
+  return rows
+    .filter(([, , side, limit, mark]) => (side === 'L' ? Number(mark) <= Number(limit) : Number(mark) >= Number(limit)))
+    .map((r) => r[0]);
+}
+
+export function readyStops(rows) {
+  return rows
+    .filter(([, , side, sl, tp, mark]) => {
+      const [stop, take, m] = [Number(sl), Number(tp), Number(mark)];
+      return side === 'L'
+        ? (stop > 0 && m <= stop) || (take > 0 && m >= take)
+        : (stop > 0 && m >= stop) || (take > 0 && m <= take);
+    })
+    .map((r) => r[0]);
+}
+
+export const qevalInt = (raw) => Number((raw || '').match(/\((\d+) int(?:64)?\)/)?.[1] ?? 0);
+
+export const pageOffsets = (count, size) => Array.from({ length: Math.ceil(count / size) }, (_, i) => i * size);
+
+export const quoteBatch = (prices) =>
+  Object.entries(prices).filter(([, v]) => v > 0).map(([t, v]) => `${t}:${v}`).join(',');
+
+// The second source only confirms the first: a quote the two disagree on by
+// more than the tolerance is not pushed, and the realm's copy ages out.
+export function checkedPrice(primary, second, tolerance) {
+  if (primary > 0 && second > 0) return Math.abs(primary - second) / second <= tolerance ? primary : null;
+  if (primary > 0) return primary;
+  return second > 0 ? second : null;
+}
+
+export const parseDollars = (text) => {
+  const n = Number(String(text ?? '').replace(/[$,\s]/g, ''));
+  return n > 0 ? n : null;
+};
+
+export function regularSession(yahooState, nasdaqStatus) {
+  if (yahooState) return yahooState === 'REGULAR';
+  if (nasdaqStatus) return nasdaqStatus === 'Open';
+  return null;
+}
+
+export const gasFeeFor = (gasWanted) => `${Math.ceil((gasWanted / 1000) * 1.2)}ugnot`;
+
+export const parseUgnot = (raw) => Number((raw || '').match(/(\d+)ugnot/)?.[1] ?? 0);
+
+export const shouldTopUp = ({ balance, floor, now, lastTry, everySec }) =>
+  balance < floor && now - lastTry >= everySec;
+
+// Anyone can create orders that look ready and always abort, so execution is
+// bounded per cycle: untried ids go first, failed ones wait longer each time.
+export const planAttempts = (ids, failures, label, now, max, random = Math.random) =>
+  ids
+    .map((id) => ({ id, seen: failures[`${label}:${id}`], order: random() }))
+    .filter(({ seen }) => !(seen?.nextAt > now))
+    .sort((a, b) => (a.seen?.n ?? 0) - (b.seen?.n ?? 0) || a.order - b.order)
+    .slice(0, max)
+    .map(({ id }) => id);
+
+export function noteResult(failures, key, ok, now) {
+  const { [key]: previous, ...rest } = failures;
+  if (ok) return rest;
+  const n = (previous?.n ?? 0) + 1;
+  return { ...rest, [key]: { n, nextAt: now + Math.min(3600, 120 * 2 ** (n - 1)) } };
+}
+
+export function dropGone(failures, label, ids) {
+  const live = new Set(ids.map((id) => `${label}:${id}`));
+  return Object.fromEntries(Object.entries(failures).filter(([key]) => !key.startsWith(`${label}:`) || live.has(key)));
+}
