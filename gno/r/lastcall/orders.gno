@@ -19,6 +19,7 @@ package lastcall
 import (
 	"time"
 
+	"gno.land/p/nt/avl/v0"
 	"gno.land/p/nt/ufmt/v0"
 )
 
@@ -41,7 +42,10 @@ type order struct {
 	placedAt int64
 }
 
-var nextOrderID uint64
+var (
+	nextOrderID uint64
+	results     = avl.NewTree()
+)
 
 func mustOrder(id uint64) *order {
 	v := orders.Get(idKey(id))
@@ -218,7 +222,32 @@ func limitReady(o *order, mark int64) bool {
 }
 
 func waitsForOpen(o *order) bool {
-	return o.kind == "limit" && !marketOpen && notionalMicroUSD(o.limit, o.size) > o.margin*closedMaxLeverage
+	if o.kind != "limit" || notionalMicroUSD(o.limit, o.size) <= o.margin*closedMaxLeverage {
+		return false
+	}
+	return !marketOpen || !pricedAfter(o.ticker, openedAt)
+}
+
+type perpFill struct {
+	size, margin, fee, back, notional int64
+}
+
+func quotePerp(o *order, mark int64) (perpFill, string) {
+	if !limitReady(o, mark) {
+		return perpFill{}, "price moved"
+	}
+	f := perpFill{}
+	f.size, f.margin, f.fee, f.back = limitFill(o, mark)
+	f.notional = notionalMicroUSD(mark, f.size)
+	switch {
+	case !limitReady(o, skewEntry(mark, skewImpactBps(o.ticker, o.isLong, f.notional), o.isLong)):
+		return f, "skew impact moves the fill past the limit"
+	case f.size < minTradeUnits || f.margin <= 0:
+		return f, "size below minimum"
+	case sideOI(o.ticker, o.isLong)+f.notional > oiCap(o.ticker):
+		return f, "open-interest cap"
+	}
+	return f, ""
 }
 
 func fillable(o *order) bool {
@@ -226,38 +255,26 @@ func fillable(o *order) bool {
 		return false
 	}
 	mark, _ := GetPrice(o.ticker)
-	return limitReady(o, mark)
+	_, why := quotePerp(o, mark)
+	return why == ""
 }
 
 func fillPerp(o *order, mark int64) uint64 {
 	if waitsForOpen(o) {
-		panic("desk: market closed, this order's leverage waits for the open")
+		panic("desk: this order's leverage waits for a price after the open")
 	}
-	if !limitReady(o, mark) {
+	f, why := quotePerp(o, mark)
+	if why != "" {
 		if o.kind == "limit" {
-			panic("desk: limit not reached")
+			panic("desk: the limit does not fill at this price: " + why)
 		}
-		refund(o, "price moved")
-		return 0
-	}
-	size, margin, fee, back := limitFill(o, mark)
-	notional := notionalMicroUSD(mark, size)
-	entry := skewEntry(mark, skewImpactBps(o.ticker, o.isLong, notional), o.isLong)
-	if !limitReady(o, entry) {
-		if o.kind == "limit" {
-			panic("desk: skew impact puts the fill past your limit")
-		}
-		refund(o, "price moved")
-		return 0
-	}
-	if o.kind == "market" && sideOI(o.ticker, o.isLong)+notional > oiCap(o.ticker) {
-		refund(o, "open-interest cap")
+		refund(o, why)
 		return 0
 	}
 	unlock(o.margin + o.fee)
-	pay(o.owner, back)
-	pid := openPositionCore(o.owner, o.ticker, o.isLong, size, margin, mark, fee)
-	dropItem(orders, ownerOrders, o.owner, o.id)
+	pay(o.owner, f.back)
+	pid := openPositionCore(o.owner, o.ticker, o.isLong, f.size, f.margin, mark, f.fee)
+	done(o, "filled:"+ref(pid))
 	emitOrder("OrderFill", o, "position", ref(pid), "fill", num(mark))
 	return pid
 }
@@ -305,7 +322,7 @@ func fillBuy(o *order, mark int64) {
 	}
 	addCost(o.owner, o.ticker, notional)
 	accrueFee(cost - notional)
-	dropItem(orders, ownerOrders, o.owner, o.id)
+	done(o, "filled")
 	emitSpot("Buy", o.owner, o.ticker, o.size, mark, cost)
 	emitOrder("OrderFill", o, "fill", num(mark))
 }
@@ -323,7 +340,7 @@ func fillSell(o *order, mark int64) {
 	}
 	pay(o.owner, proceeds)
 	accrueFee(notional - proceeds)
-	dropItem(orders, ownerOrders, o.owner, o.id)
+	done(o, "filled")
 	emitSpot("Sell", o.owner, o.ticker, o.size, mark, proceeds)
 	emitOrder("OrderFill", o, "fill", num(mark))
 }
@@ -338,11 +355,28 @@ func refund(o *order, reason string) {
 		unlock(o.margin + o.fee)
 		pay(o.owner, o.margin+o.fee)
 	}
-	dropItem(orders, ownerOrders, o.owner, o.id)
+	done(o, "refunded:"+reason)
 	emitOrder("OrderRefund", o, "reason", reason)
 }
 
+func done(o *order, result string) {
+	dropItem(orders, ownerOrders, o.owner, o.id)
+	results.Set(idKey(o.id), result)
+}
+
 // --- reads ---
+
+// OrderStatus is "pending", "filled", "filled:<position id>" for a perp order,
+// "refunded:<reason>", or "unknown".
+func OrderStatus(id uint64) string {
+	if orders.Has(idKey(id)) {
+		return "pending"
+	}
+	if v := results.Get(idKey(id)); v != nil {
+		return v.(string)
+	}
+	return "unknown"
+}
 
 // OrdersOf returns an owner's pending orders, ';'-joined, fields comma-separated:
 // id,kind,ticker,L|S,size,margin,limit,mark,placedAt (money and size at 6 dp).
@@ -364,10 +398,9 @@ func ReadyOrders(offset, count int) string {
 	eachPage(orders, offset, count, func(item any) {
 		o := item.(*order)
 		expired := o.kind != "limit" && now-o.placedAt > orderTTL
-		ready := pricedAfter(o.ticker, o.placedAt) && IsFresh(o.ticker) && !waitsForOpen(o)
-		if o.kind == "limit" && ready {
-			mark, _ := GetPrice(o.ticker)
-			ready = limitReady(o, mark)
+		ready := pricedAfter(o.ticker, o.placedAt) && IsFresh(o.ticker)
+		if o.kind == "limit" {
+			ready = fillable(o)
 		}
 		if expired || ready {
 			out = joinRow(out, ufmt.Sprintf("%d", o.id))

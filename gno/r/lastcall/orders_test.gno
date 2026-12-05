@@ -18,8 +18,12 @@ func TestTradesWaitForTheNextPrice(cur realm, t *testing.T) {
 	uassert.Equal(t, "", ReadyOrders(0, 10))
 	next("NVDA", 101_000000)
 	uassert.Equal(t, "1;2", ReadyOrders(0, 10))
+	uassert.Equal(t, "pending", OrderStatus(open))
 	FillOrder(cross(cur), buy)
 	pid := FillOrder(cross(cur), open)
+	uassert.Equal(t, "filled", OrderStatus(buy))
+	uassert.Equal(t, "filled:"+ref(pid), OrderStatus(open))
+	uassert.Equal(t, "unknown", OrderStatus(99))
 	uassert.Equal(t, int64(1_000000), StockBalance("NVDA", u))
 	uassert.True(t, mustPerp(pid).entry >= 101_000000)
 }
@@ -51,6 +55,7 @@ func TestMarketOrderPastItsBandIsRefunded(cur realm, t *testing.T) {
 	buy := Buy(cross(cur), "NVDA", 1_000000)
 	next("NVDA", 103_000000)
 	uassert.Equal(t, uint64(0), FillOrder(cross(cur), order))
+	uassert.Equal(t, "refunded:price moved", OrderStatus(order))
 	FillOrder(cross(cur), buy)
 	uassert.Equal(t, int64(1000_000000), BalanceUSD(u))
 	uassert.Equal(t, int64(0), LockedUSD())
@@ -147,4 +152,46 @@ func TestStopActsOnlyOnALaterPrice(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur, "has been reached", func() { SetStops(cross(cur), id, 0, 0) })
 	TriggerStop(cross(cur), id)
 	uassert.Equal(t, 0, OpenPerpCount())
+}
+
+func TestLimitOverTwoXWaitsForAPriceAfterTheOpen(cur realm, t *testing.T) {
+	reset()
+	quote("NVDA", 100_000000)
+	usdLedger.Mint(deskAddr, 100000_000000)
+	k := keeper("opener")
+	u := trader(t, "gapper", 1000_000000)
+	testing.SetRealm(testing.NewUserRealm(k))
+	SetMarketOpen(cross(cur), false)
+	testing.SetRealm(testing.NewUserRealm(u))
+	id := PlaceLimit(cross(cur), "NVDA", true, 10_000000, 100_000000, 100_000000)
+	next("NVDA", 100_000000)
+	uassert.Equal(t, "", ReadyOrders(0, 10))
+	testing.SkipHeights(1)
+	testing.SetRealm(testing.NewUserRealm(k))
+	SetMarketOpen(cross(cur), true)
+	uassert.Equal(t, "", ReadyOrders(0, 10))
+	testing.SetRealm(testing.NewUserRealm(u))
+	uassert.AbortsContains(t, cur, "after the open", func() { FillOrder(cross(cur), id) })
+	next("NVDA", 100_000000)
+	uassert.Equal(t, "1", ReadyOrders(0, 10))
+	p := mustPerp(FillOrder(cross(cur), id))
+	if notionalMicroUSD(p.entry, p.size) <= p.margin*closedMaxLeverage {
+		t.Fatalf("expected the full leverage after the open")
+	}
+}
+
+func TestLimitBlockedBySkewIsNotReadyAndCanBeCancelled(cur realm, t *testing.T) {
+	reset()
+	quote("NVDA", 100_000000)
+	usdLedger.Mint(deskAddr, 100000_000000)
+	oiLong["NVDA"] = 200_000_000000
+	u := trader(t, "skewed", 1000_000000)
+	testing.SetRealm(testing.NewUserRealm(u))
+	id := PlaceLimit(cross(cur), "NVDA", true, 1_000000, 100_000000, 100_000000)
+	next("NVDA", 100_000000)
+	uassert.Equal(t, "", ReadyOrders(0, 10))
+	uassert.AbortsContains(t, cur, "skew impact", func() { FillOrder(cross(cur), id) })
+	CancelOrder(cross(cur), id)
+	uassert.Equal(t, "refunded:cancel", OrderStatus(id))
+	uassert.Equal(t, int64(1000_000000), BalanceUSD(u))
 }

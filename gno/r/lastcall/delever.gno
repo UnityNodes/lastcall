@@ -48,6 +48,9 @@ func Delever(cur realm, id uint64) {
 	if !overLeveraged(p, mark) {
 		panic("desk: within the closed-market leverage")
 	}
+	if payout, _, _, _ := sliceSettle(p, p.size, mark, time.Now().Unix()); payout > freeReserve()+p.margin {
+		panic("desk: the reserve cannot pay this cut in full right now")
+	}
 	if cut := deleverSize(p, mark, time.Now().Unix()); cut < p.size {
 		cutToMargin(p, cut, mark)
 		if !overLeveraged(p, mark) {

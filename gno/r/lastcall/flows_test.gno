@@ -13,7 +13,7 @@ import (
 func reset() {
 	poolShares, poolAssets, poolFeesAll = 0, 0, 0
 	poolBals = map[address]int64{}
-	perps, orders = avl.NewTree(), avl.NewTree()
+	perps, orders, results = avl.NewTree(), avl.NewTree(), avl.NewTree()
 	ownerPerps, ownerOrders = avl.NewTree(), avl.NewTree()
 	pendingFees, streamAt, streamEnd, lockedUSD = 0, 0, 0, 0
 	if held := usd.BalanceOf(deskAddr); held > 0 {
@@ -26,7 +26,7 @@ func reset() {
 	openVotes = map[address]bool{}
 	updaters, quorum = []address{admin}, 1
 	nextOrderID, nextPerpID = 0, 0
-	marketOpen = true
+	marketOpen, openedAt = true, 0
 }
 
 func quote(ticker string, value int64) {

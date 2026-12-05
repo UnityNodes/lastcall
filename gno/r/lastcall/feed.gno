@@ -5,11 +5,12 @@ package lastcall
 //
 // Each updater's latest quote is kept per ticker. A desk price is formed when a
 // quorum of updaters have quoted after the current desk price, within
-// quoteWindow of each other and within agreeBps of their median: the median of
-// those quotes, stamped with the oldest observation it used. A quote far from
-// the others is left out, so one updater can delay a price but not move it. Every input to a price was therefore observed after that
-// stamp, which is what lets an order placed at time t fill only on a price
-// observed after t (pricedAfter).
+// quoteWindow of the newest of those quotes and within agreeBps of their
+// median: the median of those quotes, stamped with the oldest observation it
+// used. A quote far from the others is left out, so one updater can delay a
+// price but not move it beyond the band. Every input to a price was observed at
+// or after that stamp, which is what lets an order placed at time t fill only
+// on a price observed after t (pricedAfter).
 //
 // Market hours follow the same rule: the market counts as open only while a
 // quorum of updaters say it is.
@@ -42,6 +43,7 @@ var (
 	submitted  = map[string]map[address]Price{}
 	openVotes  = map[address]bool{}
 	marketOpen = true
+	openedAt   int64
 )
 
 // --- updaters (admin) ---
@@ -125,11 +127,17 @@ func assertUpdater(cur realm) address {
 // --- quotes ---
 
 // SetPrices records the caller's quotes, "TICKER:microUSD" pairs joined by ',',
-// all observed at observedAt, and forms a desk price where a quorum agrees.
+// all observed at observedAt, and forms a desk price where a quorum agrees. A
+// stamp ahead of the block time is lowered to it, so no price is ever dated
+// after a request that could already see it.
 func SetPrices(cur realm, quotes string, observedAt int64) {
 	from := assertUpdater(cur)
-	if observedAt > time.Now().Unix()+maxClockSkew {
+	now := time.Now().Unix()
+	if observedAt > now+maxClockSkew {
 		panic("desk: observation is in the future")
+	}
+	if observedAt > now {
+		observedAt = now
 	}
 	for _, pair := range strings.Split(quotes, ",") {
 		ticker, raw, ok := strings.Cut(pair, ":")
@@ -155,23 +163,33 @@ func submit(from address, ticker string, value, observedAt int64) {
 		panic("desk: observation is older than your last quote")
 	}
 	subs[from] = Price{Value: value, ObservedAt: observedAt}
-	aggregate(ticker, observedAt)
+	aggregate(ticker)
 }
 
-func aggregate(ticker string, newest int64) {
+func aggregate(ticker string) {
 	since := int64(-1)
 	if p, ok := prices[ticker]; ok {
 		since = p.ObservedAt
 	}
-	quotes := []Price{}
-	vals := []int64{}
+	fresh := []Price{}
+	newest := int64(0)
 	for _, u := range updaters {
 		q, ok := submitted[ticker][u]
-		if !ok || q.ObservedAt <= since || newest-q.ObservedAt > quoteWindow {
+		if !ok || q.ObservedAt <= since {
 			continue
 		}
-		quotes = append(quotes, q)
-		vals = append(vals, q.Value)
+		fresh = append(fresh, q)
+		if q.ObservedAt > newest {
+			newest = q.ObservedAt
+		}
+	}
+	quotes := []Price{}
+	vals := []int64{}
+	for _, q := range fresh {
+		if newest-q.ObservedAt <= quoteWindow {
+			quotes = append(quotes, q)
+			vals = append(vals, q.Value)
+		}
 	}
 	if len(vals) < quorum {
 		return
@@ -258,6 +276,19 @@ func SetMarketOpen(cur realm, open bool) {
 	tallyMarket()
 }
 
+// MarketVoteOf returns an updater's recorded view of the market: "open",
+// "closed" or "none".
+func MarketVoteOf(u address) string {
+	open, ok := openVotes[u]
+	switch {
+	case !ok:
+		return "none"
+	case open:
+		return "open"
+	}
+	return "closed"
+}
+
 func tallyMarket() {
 	if len(openVotes) == 0 {
 		return
@@ -268,10 +299,15 @@ func tallyMarket() {
 			n++
 		}
 	}
+	was := marketOpen
 	marketOpen = n >= quorum
+	if marketOpen && !was {
+		openedAt = time.Now().Unix()
+	}
 }
 
 // IsMarketOpen reports whether a quorum of updaters say the stock market is open.
 // While it is not, new perps are held to closedMaxLeverage and positions above it
-// can be cut down to it (Delever).
+// can be cut down to it (Delever). A limit above that leverage fills only on a
+// price observed after the open, never on the last pre-open quote.
 func IsMarketOpen() bool { return marketOpen }

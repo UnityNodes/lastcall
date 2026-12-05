@@ -97,3 +97,46 @@ func TestMedian(t *testing.T) {
 	uassert.Equal(t, int64(4), median([]int64{9, 1, 5, 3}))
 	uassert.Equal(t, int64(7), median([]int64{7}))
 }
+
+func TestOldQuoteCannotDragThePriceBack(cur realm, t *testing.T) {
+	reset()
+	a, b, c := threeKeepers()
+	now := time.Now().Unix()
+	push(cur, a, "NVDA:100000000", now)
+	push(cur, b, "NVDA:100000000", now-1000)
+	if _, ok := prices["NVDA"]; ok {
+		t.Fatalf("a quote 1000 s older than the newest formed a price")
+	}
+	push(cur, c, "NVDA:100000000", now)
+	if _, at := GetPrice("NVDA"); at != now {
+		t.Fatalf("stamp %d want %d", at, now)
+	}
+}
+
+func TestFutureStampIsLoweredToTheBlockTime(cur realm, t *testing.T) {
+	reset()
+	k := keeper("ahead")
+	usdLedger.Mint(deskAddr, 100000_000000)
+	u := trader(t, "sniper", 1000_000000)
+	now := time.Now().Unix()
+	push(cur, k, "NVDA:100000000", now+50)
+	if _, at := GetPrice("NVDA"); at != now {
+		t.Fatalf("stamp %d want %d", at, now)
+	}
+	testing.SetRealm(testing.NewUserRealm(u))
+	id := OpenPerp(cross(cur), "NVDA", true, 1_000000, 100_000000)
+	uassert.Equal(t, "", ReadyOrders(0, 10))
+	uassert.AbortsContains(t, cur, "next price", func() { FillOrder(cross(cur), id) })
+}
+
+func TestMarketVoteOfShowsEachUpdatersVote(cur realm, t *testing.T) {
+	reset()
+	a, b, _ := threeKeepers()
+	uassert.Equal(t, "none", MarketVoteOf(a))
+	testing.SetRealm(testing.NewUserRealm(a))
+	SetMarketOpen(cross(cur), false)
+	testing.SetRealm(testing.NewUserRealm(b))
+	SetMarketOpen(cross(cur), true)
+	uassert.Equal(t, "closed", MarketVoteOf(a))
+	uassert.Equal(t, "open", MarketVoteOf(b))
+}

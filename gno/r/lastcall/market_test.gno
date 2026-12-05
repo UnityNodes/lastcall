@@ -39,7 +39,7 @@ func TestHighLeverageLimitWaitsForTheOpen(cur realm, t *testing.T) {
 	high := PlaceLimit(cross(cur), "NVDA", true, 5_000000, 100_000000, 100_000000)
 	low := PlaceLimit(cross(cur), "NVDA", true, 1_000000, 100_000000, 100_000000)
 	next("NVDA", 100_000000)
-	uassert.AbortsContains(t, cur, "waits for the open", func() { FillOrder(cross(cur), high) })
+	uassert.AbortsContains(t, cur, "after the open", func() { FillOrder(cross(cur), high) })
 	FillOrder(cross(cur), low)
 	marketOpen = true
 	pid := FillOrder(cross(cur), high)

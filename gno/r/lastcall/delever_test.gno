@@ -86,3 +86,16 @@ func TestHedgedPairCannotFarmAGapAfterTheCut(cur realm, t *testing.T) {
 		t.Fatalf("a 30%% gap paid the hedge: %d -> %d", before, after)
 	}
 }
+
+func TestCutWaitsWhenTheReserveCannotPayTheWinner(cur realm, t *testing.T) {
+	reset()
+	quote("NVDA", 100_000000)
+	u := trader(t, "winner", 1000_000000)
+	id := openFilled(u, "NVDA", true, 10_000000, 100_000000, 100_000000)
+	marketOpen = false
+	quote("NVDA", 105_000000)
+	uassert.AbortsContains(t, cur, "reserve cannot pay", func() { Delever(cross(cur), id) })
+	if mustPerp(id).size != 10_000000 {
+		t.Fatalf("position changed")
+	}
+}
