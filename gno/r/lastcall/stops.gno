@@ -1,4 +1,4 @@
-package vitadesk8
+package lastcall
 
 // Stop-loss / take-profit for open perps. A stop is an instruction attached to a
 // position: close it at the current mark once the oracle price crosses the trigger.
@@ -6,7 +6,11 @@ package vitadesk8
 // as the keeper and anyone may trigger a position whose stop has been reached. The
 // close settles exactly like a normal close (same fees, same payout).
 
-import "gno.land/p/nt/ufmt/v0"
+import (
+	"time"
+
+	"gno.land/p/nt/ufmt/v0"
+)
 
 // validateStops rejects stop prices on the wrong side of the current mark, which would
 // trigger instantly, and keeps SL below TP for a long / above TP for a short. A 0 clears
@@ -74,34 +78,33 @@ func TriggerStop(cur realm, id uint64) {
 	if p.stopLoss == 0 && p.takeProfit == 0 {
 		panic("desk: no stop set")
 	}
-	mark, _ := GetPrice(p.ticker)
+	mark := freshPrice(p.ticker)
 	if !stopReady(p, mark) {
 		panic("desk: stop not reached")
 	}
-	settlePerp(p, mark)
+	// Anyone can call this, so it must not close a winner for less than it is
+	// owed: the position waits until the reserve can pay it in full.
+	if payout, _, _, _ := sliceSettle(p, p.size, mark, time.Now().Unix()); payout > freeReserve()+p.margin {
+		panic("desk: the reserve cannot pay this stop in full right now")
+	}
+	settlePerp(p, mark, "stop")
 }
 
 // --- reads ---
 
-// AllStops lists every open position that has a stop set, for the keeper to scan,
-// ';'-joined, fields comma-separated: id,ticker,L|S,stopLoss,takeProfit,mark. The
-// keeper triggers the ones whose condition holds.
-func AllStops() string {
+// AllStops lists, within one page of open positions, those with a stop set, for
+// the keeper to scan, ';'-joined, fields comma-separated:
+// id,ticker,L|S,stopLoss,takeProfit,mark. The keeper triggers the ones whose
+// condition holds.
+func AllStops(offset, count int) string {
 	out := ""
-	for id := uint64(1); id <= nextPerpID; id++ {
-		p, ok := perps[id]
-		if !ok || (p.stopLoss == 0 && p.takeProfit == 0) {
-			continue
+	eachPage(perps, offset, count, func(item any) {
+		p := item.(*perp)
+		if p.stopLoss == 0 && p.takeProfit == 0 {
+			return
 		}
 		mark, _ := GetPrice(p.ticker)
-		side := "S"
-		if p.isLong {
-			side = "L"
-		}
-		if out != "" {
-			out += ";"
-		}
-		out += ufmt.Sprintf("%d,%s,%s,%d,%d,%d", p.id, p.ticker, side, p.stopLoss, p.takeProfit, mark)
-	}
+		out = joinRow(out, ufmt.Sprintf("%d,%s,%s,%d,%d,%d", p.id, p.ticker, sideOf(p.isLong), p.stopLoss, p.takeProfit, mark))
+	})
 	return out
 }

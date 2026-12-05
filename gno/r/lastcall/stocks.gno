@@ -1,4 +1,4 @@
-package vitadesk8
+package lastcall
 
 import "gno.land/p/nt/grc20/v0"
 

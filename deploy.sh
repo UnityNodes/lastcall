@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+REMOTE="${REMOTE:-https://rpc.onyx.testnets.gno.land:443}"
+CHAIN="${CHAINID:-onyx-1}"
+KEY="${GNOKEY_KEY:-deploy}"
+KEY_HOME="${GNOKEY_HOME:-$ROOT/.gnokey}"
+PASS_FILE="${GNOKEY_PASS_FILE:-$ROOT/.gnokey.pass}"
+GNOKEY="${GNOKEY:-gnokey}"
+PKG="$(sed -n 's/^module = "\(.*\)"$/\1/p' "$ROOT/gno/r/lastcall/gnomod.toml")"
+ADDPKG_GAS="${ADDPKG_GAS:-150000000}"
+SEED_USD="${SEED_USD:-1000000000000}"
+
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+find "$ROOT/gno/r/lastcall" -maxdepth 1 \( -name '*.gno' ! -name '*_test.gno' -o -name gnomod.toml \) -exec cp {} "$STAGE" \;
+
+tx() {
+  "$GNOKEY" maketx "$@" -broadcast -chainid "$CHAIN" -remote "$REMOTE" \
+    -insecure-password-stdin -home "$KEY_HOME" "$KEY" < "$PASS_FILE"
+}
+
+fee() { echo "$(( $1 / 1000 * 12 / 10 ))ugnot"; }
+
+echo "addpkg $PKG"
+tx addpkg -pkgpath "$PKG" -pkgdir "$STAGE" -gas-wanted "$ADDPKG_GAS" -gas-fee "$(fee "$ADDPKG_GAS")"
+
+if [ "${SKIP_SEED:-0}" != "1" ]; then
+  echo "waiting for the package to go live"
+  for _ in $(seq 1 60); do
+    if "$GNOKEY" query vm/qfuncs -data "$PKG" -remote "$REMOTE" 2>/dev/null | grep -q SeedUSD; then break; fi
+    sleep 10
+  done
+  tx call -pkgpath "$PKG" -func SeedUSD -args "$SEED_USD" -gas-wanted 20000000 -gas-fee "$(fee 20000000)"
+fi
+
+if [ -n "${UPDATER:-}" ]; then
+  echo "price updater -> $UPDATER"
+  tx call -pkgpath "$PKG" -func SetUpdater -args "$UPDATER" -gas-wanted 10000000 -gas-fee "$(fee 10000000)"
+fi

@@ -1,4 +1,4 @@
-package vitadesk8
+package lastcall
 
 // Desk risk controls for perps. The desk/pool is the counterparty, so unbounded
 // one-sided open interest would put the liquidity pool at unbounded directional
@@ -11,9 +11,10 @@ package vitadesk8
 import "gno.land/p/nt/ufmt/v0"
 
 const (
-	defaultOICap     = 250_000_000000 // $250,000 of open notional per side, per market
-	skewImpactMaxBps = 100            // max +/-1.00% skew price impact on entry
-	skewScaleK       = 500_000_000000 // $500,000: net skew at which impact reaches the max
+	defaultOICap      = 250_000_000000 // $250,000 of open notional per side, per market
+	closedMaxLeverage = 2
+	skewImpactMaxBps  = 100            // max +/-1.00% skew price impact on entry
+	skewScaleK        = 500_000_000000 // $500,000: net skew at which impact reaches the max
 )
 
 var (
@@ -30,13 +31,23 @@ func oiCap(ticker string) int64 {
 	return defaultOICap
 }
 
-// maxLevOf is the leverage ceiling for a market: a per-asset override if set,
-// otherwise the global maxLeverage. Overrides may only lower it.
-func maxLevOf(ticker string) int64 {
+// openLevOf is the leverage ceiling for a market while it trades: a per-asset
+// override if set, otherwise the global maxLeverage. Overrides may only lower it.
+func openLevOf(ticker string) int64 {
 	if l := maxLevOv[ticker]; l > 0 {
 		return l
 	}
 	return maxLeverage
+}
+
+// maxLevOf is the ceiling a new position gets right now. While the stock market
+// is closed the quote cannot move, but the next open can gap, so new exposure is
+// held to closedMaxLeverage until then.
+func maxLevOf(ticker string) int64 {
+	if l := openLevOf(ticker); marketOpen || l <= closedMaxLeverage {
+		return l
+	}
+	return closedMaxLeverage
 }
 
 func sideOI(ticker string, isLong bool) int64 {
@@ -99,15 +110,14 @@ func OIOf(ticker string) string {
 }
 
 // --- skew-priced entry ---
-// A pool-backed desk with no order book balances itself by pricing open interest:
-// a trade that deepens the long/short imbalance fills at a worse entry, one that
-// reduces it fills at a better entry (Ostium/gTrade "price impact"). Only the entry
-// price is adjusted; mark stays the oracle, so the impact is realized as the
-// position's starting PnL and flows to/from the pool.
+// A desk with no order book discourages one-sided books by pricing open interest:
+// a trade that deepens the long/short imbalance fills at a worse entry. Only the
+// entry price is adjusted; mark stays the oracle, so the impact is realized as the
+// position's starting PnL.
 
-// skewImpactBps is the entry price impact (signed bps) for opening `notional` on
-// `isLong`: positive = worse entry (the opener deepens the skew), negative = better
-// (they balance it). Clamped to +/-skewImpactMaxBps.
+// skewImpactBps is the entry price impact in bps for opening `notional` on
+// `isLong`: the opener pays when they deepen the skew and fills at the oracle
+// price when they balance it. A rebate would let an instant round trip profit.
 func skewImpactBps(ticker string, isLong bool, notional int64) int64 {
 	var before int64 // how much heavier the opener's own side already is (signed)
 	if isLong {
@@ -120,8 +130,8 @@ func skewImpactBps(ticker string, isLong bool, notional int64) int64 {
 	if imp > skewImpactMaxBps {
 		imp = skewImpactMaxBps
 	}
-	if imp < -skewImpactMaxBps {
-		imp = -skewImpactMaxBps
+	if imp < 0 {
+		imp = 0
 	}
 	return imp
 }
@@ -130,7 +140,7 @@ func skewImpactBps(ticker string, isLong bool, notional int64) int64 {
 // a long fills higher and a short fills lower by `impBps` (worse when impBps > 0).
 func skewEntry(price, impBps int64, isLong bool) int64 {
 	if isLong {
-		return price * (bpsDenom + impBps) / bpsDenom
+		return mulDiv(price, bpsDenom+impBps, bpsDenom)
 	}
-	return price * (bpsDenom - impBps) / bpsDenom
+	return mulDiv(price, bpsDenom-impBps, bpsDenom)
 }

@@ -1,4 +1,4 @@
-package vitadesk8
+package lastcall
 
 // Spot cost basis. The desk records what each holder has paid for their current
 // sStock position so the UI can show an average entry price and unrealized P&L on
@@ -28,7 +28,7 @@ func reduceCost(owner address, ticker string, sold, heldBefore int64) {
 		return
 	}
 	k := costKey{owner, ticker}
-	spotCost[k] -= spotCost[k] * sold / heldBefore
+	spotCost[k] -= mulDiv(spotCost[k], sold, heldBefore)
 	if spotCost[k] < 0 {
 		spotCost[k] = 0
 	}
@@ -42,6 +42,5 @@ func AvgEntry(ticker string, owner address) int64 {
 		return 0
 	}
 	cost := spotCost[costKey{owner, ticker}]
-	// avg price (micro-USD/share) = cost*1e6/held, split so cost*1e6 can't overflow int64.
-	return (cost/held)*microUSD + (cost%held)*microUSD/held
+	return mulDiv(cost, microUSD, held)
 }

@@ -1,9 +1,9 @@
-package vitadesk8
+package lastcall
 
 // Spot trading against the desk. The desk quotes the oracle price and takes a
 // fee on each side; it is the counterparty to every trade. Buys pull tUSD from
 // the user and mint sStock; sells burn sStock and pay tUSD from the desk
-// reserve. Fully collateralized in tUSD held by the desk.
+// reserve, never from tUSD locked behind perp margin or limit escrow.
 
 const (
 	feeBps        = 30            // 0.30% desk fee each side
@@ -16,7 +16,7 @@ const (
 // notionalMicroUSD returns price * stockAmount / 1e6 — the micro-USD value of
 // stockAmount units (6 dp) of a stock quoted at `price` micro-USD per share.
 func notionalMicroUSD(price, stockAmount int64) int64 {
-	return price * stockAmount / microUSD
+	return mulDiv(price, stockAmount, microUSD)
 }
 
 func assertTradeSize(stockAmount int64) {
@@ -33,9 +33,9 @@ func assertTradeSize(stockAmount int64) {
 func Buy(cur realm, ticker string, stockAmount int64) {
 	assertTradeSize(stockAmount)
 	s := mustStock(ticker)
-	price, _ := GetPrice(ticker) // panics if unpriced
+	price := freshPrice(ticker)
 	notional := notionalMicroUSD(price, stockAmount)
-	cost := notional * (bpsDenom + feeBps) / bpsDenom
+	cost := mulDiv(notional, bpsDenom+feeBps, bpsDenom)
 	if cost <= 0 {
 		panic("desk: trade too small")
 	}
@@ -48,6 +48,7 @@ func Buy(cur realm, ticker string, stockAmount int64) {
 	}
 	addCost(buyer, ticker, notional) // cost basis for the UI's avg entry
 	accrueFee(cost - notional)       // desk fee -> liquidity pool yield
+	emitSpot("Buy", buyer, ticker, stockAmount, price, cost)
 }
 
 // Sell burns stockAmount units of sTicker from the caller and pays tUSD at the
@@ -55,9 +56,12 @@ func Buy(cur realm, ticker string, stockAmount int64) {
 func Sell(cur realm, ticker string, stockAmount int64) {
 	assertTradeSize(stockAmount)
 	s := mustStock(ticker)
-	price, _ := GetPrice(ticker)
+	price := freshPrice(ticker)
 	notional := notionalMicroUSD(price, stockAmount)
-	proceeds := notional * (bpsDenom - feeBps) / bpsDenom
+	proceeds := mulDiv(notional, bpsDenom-feeBps, bpsDenom)
+	if proceeds > freeReserve() {
+		panic("desk: the reserve cannot cover this sale right now")
+	}
 	seller := cur.Previous().Address()
 	heldBefore := s.token.BalanceOf(seller)
 	if err := s.ledger.Burn(seller, stockAmount); err != nil {
@@ -68,18 +72,21 @@ func Sell(cur realm, ticker string, stockAmount int64) {
 	}
 	reduceCost(seller, ticker, stockAmount, heldBefore) // keep avg entry across sells
 	accrueFee(notional - proceeds)                      // desk fee -> liquidity pool yield
+	emitSpot("Sell", seller, ticker, stockAmount, price, proceeds)
 }
 
 // QuoteBuy / QuoteSell are read-only helpers for the UI: the tUSD cost/proceeds
 // of trading stockAmount units at the current price.
 func QuoteBuy(ticker string, stockAmount int64) int64 {
+	assertTradeSize(stockAmount)
 	price, _ := GetPrice(ticker)
-	return notionalMicroUSD(price, stockAmount) * (bpsDenom + feeBps) / bpsDenom
+	return mulDiv(notionalMicroUSD(price, stockAmount), bpsDenom+feeBps, bpsDenom)
 }
 
 func QuoteSell(ticker string, stockAmount int64) int64 {
+	assertTradeSize(stockAmount)
 	price, _ := GetPrice(ticker)
-	return notionalMicroUSD(price, stockAmount) * (bpsDenom - feeBps) / bpsDenom
+	return mulDiv(notionalMicroUSD(price, stockAmount), bpsDenom-feeBps, bpsDenom)
 }
 
 // SeedUSD mints tUSD into the desk reserve so it can pay out on sells and
