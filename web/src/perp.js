@@ -51,7 +51,9 @@ const refNow = () => mk().ref;
 const atTopLeverage = (market) => market && st.lev >= st.oi.maxLev;
 const topNote = (lim) => {
   if (st.lev < st.oi.maxLev) return '';
-  if (isLong()) return lim ? '' : `At the top leverage the margin covers a fill up to ${BAND * 100}% higher, so a new quote cannot push the order over the limit. `;
+  if (isLong()) return lim
+    ? 'At the top leverage, leverage counts the entry after price impact, so a long limit opens a little smaller to fit the margin, and the unused fee comes back. '
+    : `At the top leverage the margin covers a fill up to ${BAND * 100}% higher, price impact included; if the entry ends up higher still, the long opens a little smaller and the unused fee comes back. `;
   return lim
     ? 'At the top leverage, a short that fills above its limit opens a little smaller to fit the margin, and the unused fee comes back. '
     : `At the top leverage the margin covers a fill up to ${BAND * 100}% higher; if the price rises further before the fill, the short opens a little smaller and the unused fee comes back. `;
@@ -144,10 +146,10 @@ function renderPositions() {
   } else {
     html += `<table class="ptab" id="ptab"><thead><tr>
       <th>Market</th><th>Side</th><th class="num">Size</th><th class="num">Entry</th><th class="num">Mark</th>
-      <th class="num">Liq.</th><th class="num">Margin</th><th class="num">uPnL</th><th>SL / TP</th><th></th></tr></thead><tbody>${
+      <th class="num">Liq.</th><th class="num">Margin</th><th class="num" title="What closing now would pay, minus your margin: after the 0.10% close fee and the borrow fee">uPnL net</th><th>SL / TP</th><th></th></tr></thead><tbody>${
       st.perps.map((p) => {
         const atRisk = p.isLong ? p.mark <= p.liq : p.mark >= p.liq;
-        const roi = p.margin ? (p.pnl / p.margin) * 100 : null;
+        const roi = p.margin ? (p.net / p.margin) * 100 : null;
         const lev = p.margin ? (p.shares * p.mark) / p.margin : 0;
         const cut = lev > PERP.closedLeverage + 1e-9 ? ` <span class="chip warn" title="At the close this position is cut to ${PERP.closedLeverage}× unless you add margin">${lev.toFixed(1)}×</span>` : '';
         const actions = p.closing > 0
@@ -157,7 +159,7 @@ function renderPositions() {
           <td><span class="chip ${p.isLong ? 'open' : 'warn'}">${p.isLong ? 'Long' : 'Short'}</span></td>
           <td class="num">${shr(p.shares)}</td><td class="num">${money(p.entry)}</td><td class="num">${money(p.mark)}</td>
           <td class="num ${atRisk ? 'neg' : ''}">${money(p.liq)}</td><td class="num">${money(p.margin)}${cut}</td>
-          <td class="num ${p.pnl >= 0 ? 'pos' : 'neg'}">${signedMoney(p.pnl)} <span class="faint">${pct(roi)}</span></td>
+          <td class="num ${p.net >= 0 ? 'pos' : 'neg'}" title="Before fees ${signedMoney(p.pnl)}">${signedMoney(p.net)} <span class="faint">${pct(roi)}</span></td>
           <td>${stopsCell(p)}</td>
           <td><div class="pclose">${actions}</div></td></tr>`;
       }).join('')
@@ -183,10 +185,11 @@ function renderPositions() {
   pane.querySelectorAll('[data-part]').forEach((b) => (b.onclick = async () => {
     const id = +b.dataset.part, f = +b.dataset.f;
     const pos = st.perps.find((x) => x.id === id); if (!pos) return;
-    const sz = Math.min(pos.shares, Math.max(MIN, floorQty(pos.shares * f)));
+    let sz = Math.min(pos.shares, Math.max(MIN, floorQty(pos.shares * f)));
+    if (pos.shares - sz < MIN - 1e-9) sz = pos.shares;
     b.disabled = true; const lbl = b.textContent; b.textContent = '…';
     if (!await agreesToPayout(pos.pnl * (sz / pos.shares))) { b.disabled = false; b.textContent = lbl; return; }
-    try { await closePerpPart(id, sz); toast(`Closing ${Math.round(f * 100)}% of #${id} on the next price`, 'ok', gnowebUrl()); await Promise.all([loadAccount(), loadReserve()]); }
+    try { await (sz >= pos.shares ? closePerp(id) : closePerpPart(id, sz)); toast(`Closing ${Math.round(f * 100)}% of #${id} on the next price`, 'ok', gnowebUrl()); await Promise.all([loadAccount(), loadReserve()]); }
     catch (e) { toast(niceError(e), 'err'); b.disabled = false; b.textContent = lbl; }
   }));
   pane.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = async () => {
@@ -391,6 +394,7 @@ function setCta(label, lock) {
   if (lim && !(px > 0)) { cta.textContent = 'Enter a limit price'; cta.disabled = true; return; }
   const notional = st.size * px, need = marginOf(notional, !lim) + notional * PERP.feeRate;
   if (st.cash != null && need > st.cash + 1e-9) { cta.textContent = 'Not enough tUSD for margin'; cta.disabled = true; return; }
+  if (st.perps.some((p) => p.ticker === st.tk && p.isLong !== isLong())) { cta.textContent = `Close your ${isLong() ? 'short' : 'long'} in ${sym()} first`; cta.disabled = true; return; }
   if (!lim) {
     const used = isLong() ? st.oi.long : st.oi.short;
     if (st.oi.cap && used + notional > st.oi.cap + 1e-6) { cta.textContent = `${isLong() ? 'Long' : 'Short'} OI cap reached`; cta.disabled = true; return; }

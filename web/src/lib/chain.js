@@ -7,7 +7,7 @@ import { deskEvents } from "./history.js";
 export const NET = {
   rpc: import.meta.env.VITE_RPC || "https://rpc.onyx.testnets.gno.land",
   chainId: "onyx-1",
-  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v5",
+  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v6",
   indexer: import.meta.env.VITE_INDEXER || "https://indexer.onyx.testnets.gno.land/graphql/query",
   gnoweb: "https://onyx.testnets.gno.land",
   faucet: "https://faucet.gno.land",
@@ -183,7 +183,7 @@ export async function readPerps(addr) {
   const str = unquote(await qeval(`PerpsOf("${addr}")`));
   if (!str) return [];
   return str.split(";").map((line) => {
-    const [id, ticker, side, size, entry, margin, mark, pnl, liq, sl, tp, closing] = line.split(",");
+    const [id, ticker, side, size, entry, margin, mark, pnl, liq, sl, tp, closing, net] = line.split(",");
     const m = MARKETS.find((x) => x.ticker === ticker);
     return {
       id: Number(id), ticker, name: m ? m.name : ticker, symbol: symbolOf(ticker),
@@ -197,6 +197,7 @@ export async function readPerps(addr) {
       stopLoss: Number(sl || 0) / MICRO,     // 0 = unset
       takeProfit: Number(tp || 0) / MICRO,   // 0 = unset
       closing: Number(closing || 0) / MICRO, // size of a close waiting for the next price
+      net: Number(net || 0) / MICRO,
     };
   });
 }
@@ -232,12 +233,12 @@ export async function readOrders(addr) {
   const str = unquote(await qeval(`OrdersOf("${addr}")`));
   if (!str) return [];
   return str.split(";").map((line) => {
-    const [id, kind, ticker, side, size, margin, limit, mark, placedAt] = line.split(",");
+    const [id, kind, ticker, side, size, margin, limit, mark, placedAt, fee] = line.split(",");
     const m = MARKETS.find((x) => x.ticker === ticker);
     return {
       id: Number(id), kind, ticker, name: m ? m.name : ticker, symbol: symbolOf(ticker),
       isLong: side === "L", shares: Number(size) / MICRO, margin: Number(margin) / MICRO,
-      limit: Number(limit) / MICRO, mark: Number(mark) / MICRO, placedAt: Number(placedAt),
+      limit: Number(limit) / MICRO, mark: Number(mark) / MICRO, placedAt: Number(placedAt), fee: Number(fee || 0) / MICRO,
     };
   });
 }
@@ -317,14 +318,15 @@ export async function pool() {
     sharePrice: (sp == null ? MICRO : sp) / MICRO,   // tUSD per share
   };
 }
-/** One depositor's pool position: raw shares and their current tUSD value. */
+/** One depositor's pool position: raw shares, their tUSD value, and what withdrawing all of it pays now. */
 export async function poolOf(addr) {
-  const s = unquote(await safe(qeval(`PoolOf("${addr}")`)));
-  const [shares, assets] = (s || "0,0").split(",").map((x) => Number(x) || 0);
-  return { shares, value: assets / MICRO };
+  const [s, w] = await Promise.all([safe(qeval(`PoolOf("${addr}")`)), safe(qeval(`PoolWithdrawableOf("${addr}")`))]);
+  const [shares, assets] = (unquote(s) || "0,0").split(",").map((x) => Number(x) || 0);
+  const pay = firstInt(w);
+  return { shares, value: assets / MICRO, pay: (pay == null ? assets : pay) / MICRO };
 }
 export const poolDeposit = (amountUsd, onStep) => call("PoolDeposit", [String(Math.round(amountUsd * MICRO))], onStep);
-export const poolWithdraw = (shares, onStep) => call("PoolWithdraw", [String(Math.round(shares))], onStep);
+export const poolWithdraw = (shares, minUsd, onStep) => call("PoolWithdraw", [String(Math.round(shares)), String(Math.max(0, Math.floor(minUsd * MICRO)))], onStep);
 
 export const gnowebUrl = (path = "") => `${NET.gnoweb}/${NET.desk.replace("gno.land/", "")}${path ? ":" + path : ""}`;
 export const niceError = (e) => {

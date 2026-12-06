@@ -1,7 +1,7 @@
 // Spot + perp portfolio: tUSD cash, stock holdings, open perps and the total value,
 // all read live from the Onyx desk.
 import { wallet, onWallet, balanceUSD, positions, perps, ordersOf, avgEntry, history, SPOT_FEE } from './lib/chain.js';
-import { describe, markFinalCuts } from './lib/history.js';
+import { describe } from './lib/history.js';
 import { mountHeader, openConnect } from './lib/header.js';
 import { esc } from './lib/format.js';
 
@@ -32,8 +32,8 @@ async function load() {
   }
   const stockVal = pos.reduce((s, p) => s + (p.value || 0), 0);
   const stockPnl = pos.reduce((s, p) => s + (p.spotPnl || 0), 0);
-  const perpEquity = pps.reduce((s, p) => s + Math.max(0, p.margin + p.pnl), 0);
-  const held = ords.reduce((s, o) => s + (o.kind === 'sell' ? o.shares * o.mark : o.margin), 0);
+  const perpEquity = pps.reduce((s, p) => s + Math.max(0, p.margin + p.net), 0);
+  const held = ords.reduce((s, o) => s + (o.kind === 'sell' ? o.shares * o.mark : o.margin + o.fee), 0);
   const total = (cash || 0) + stockVal + perpEquity + held;
 
   const cards = [
@@ -60,13 +60,13 @@ async function load() {
       }</tbody></table>`;
 
   if (pps.length) {
-    html += `<div class="perphead">Perps</div><table class="ptab"><thead><tr><th>Market</th><th>Side</th><th class="num">Size</th><th class="num">Entry</th><th class="num">Mark</th><th class="num">Liq.</th><th class="num">Margin</th><th class="num">PnL</th></tr></thead><tbody>${
+    html += `<div class="perphead">Perps</div><table class="ptab"><thead><tr><th>Market</th><th>Side</th><th class="num">Size</th><th class="num">Entry</th><th class="num">Mark</th><th class="num">Liq.</th><th class="num">Margin</th><th class="num" title="What closing now would pay, minus your margin: after the close fee and the borrow fee">PnL net</th></tr></thead><tbody>${
       pps.map((p) => {
         const atRisk = p.isLong ? p.mark <= p.liq : p.mark >= p.liq;
         return `<tr><td><b>${esc(p.symbol)}</b></td><td><span class="chip ${p.isLong ? 'open' : 'warn'}">${p.isLong ? 'Long' : 'Short'}</span></td>
           <td class="num">${shr(p.shares)}</td><td class="num">${money(p.entry)}</td><td class="num">${money(p.mark)}</td>
           <td class="num ${atRisk ? 'neg' : ''}">${money(p.liq)}</td><td class="num">${money(p.margin)}</td>
-          <td class="num ${p.pnl >= 0 ? 'pos' : 'neg'}">${signedMoney(p.pnl)}</td></tr>`;
+          <td class="num ${p.net >= 0 ? 'pos' : 'neg'}" title="Before fees ${signedMoney(p.pnl)}">${signedMoney(p.net)}</td></tr>`;
       }).join('')
     }</tbody></table><p class="perpnote">Close perps on <a href="perp.html">Perps</a>.</p>`;
   }
@@ -74,7 +74,7 @@ async function load() {
     const what = { market: (o) => `${o.isLong ? 'Long' : 'Short'} perp`, limit: (o) => `${o.isLong ? 'Long' : 'Short'} limit`, buy: () => 'Buy', sell: () => 'Sell' };
     html += `<div class="perphead">Orders</div><table class="ptab"><thead><tr><th>Market</th><th>Order</th><th class="num">Size</th><th class="num">Price</th><th class="num">Held</th></tr></thead><tbody>${
       ords.map((o) => `<tr><td><b>${esc(o.symbol)}</b></td><td>${(what[o.kind] || (() => o.kind))(o)}</td><td class="num">${shr(o.shares)}</td>
-        <td class="num">${o.kind === 'limit' ? money(o.limit) : `next price, worst ${money(o.limit)}`}</td><td class="num">${o.kind === 'sell' ? `${shr(o.shares)} ${esc(o.symbol)}` : money(o.margin)}</td></tr>`).join('')
+        <td class="num">${o.kind === 'limit' ? money(o.limit) : `next price, worst ${money(o.limit)}`}</td><td class="num">${o.kind === 'sell' ? `${shr(o.shares)} ${esc(o.symbol)}` : money(o.margin + o.fee)}</td></tr>`).join('')
     }</tbody></table>`;
   }
   $('#bpane').innerHTML = html;
@@ -86,8 +86,7 @@ async function loadHistory() {
   if (!wallet.address) return;
   let events;
   try {
-    const [evs, open] = await Promise.all([history(wallet.address), perps(wallet.address)]);
-    events = markFinalCuts(evs, new Set(open.map((p) => String(p.id))));
+    events = await history(wallet.address);
   }
   catch { $('#hpane').innerHTML = '<div class="empty-note">The Onyx indexer is not answering, history will be back shortly</div>'; return; }
   $('#hpane').innerHTML = !events.length

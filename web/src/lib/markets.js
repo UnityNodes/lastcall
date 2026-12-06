@@ -18,6 +18,7 @@ const REFUND_REASONS = [
   [/open-interest/, "that side of the market is at its open-interest cap"],
   [/skew impact/, "skew impact would have filled it past its limit"],
   [/size below minimum/, "the size after skew impact fell below the minimum"],
+  [/other side/, "this account holds the other side of that market"],
 ];
 export function refundReason(status) {
   const m = String(status || "").match(/^refunded:(.*)$/);

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deskEvents, describe } from './history.js';
 
-const DESK = 'gno.land/r/x/lastcall/v5';
+const DESK = 'gno.land/r/x/lastcall/v6';
 const ME = 'g1me';
 const ev = (type, pkg, attrs) => ({ type, pkg_path: pkg, attrs: Object.entries(attrs).map(([key, value]) => ({ key, value })) });
 
@@ -41,14 +41,12 @@ test('a cut at the close keeps its proceeds as margin', () => {
   assert.equal(describe({ type: 'MarginAdd', id: '7', ticker: 'TSLA', side: 'L', usd: '50000000', margin: '150000000' }).usd, -50);
 });
 
-test('a cut that closed the whole position reads as paid out, a partial cut as kept', async () => {
-  const { markFinalCuts } = await import('./history.js');
-  const full = { type: 'PerpClose', id: '7', ticker: 'TSLA', side: 'L', size: '4000000', price: '250000000', usd: '9000000', kind: 'delever' };
-  const kept = { ...full, id: '8' };
-  const later = { type: 'PerpClose', id: '9', ticker: 'TSLA', side: 'L', size: '1000000', price: '250000000', usd: '5000000', kind: 'close' };
-  const earlierCut = { ...full, id: '9' };
-  const marked = markFinalCuts([full, kept, later, earlierCut], new Set(['8']));
-  assert.deepEqual(describe(marked[0]), { action: 'Cut and closed long TSLA #7', detail: '4 @ $250.00', usd: 9 });
-  assert.equal(describe(marked[1]).detail, '4 @ $250.00 · $9.00 kept as margin');
-  assert.equal(describe(marked[3]).detail, '4 @ $250.00 · $9.00 kept as margin');
+test('a cut that closed the whole position reads as paid out', () => {
+  const full = { type: 'PerpClose', id: '7', ticker: 'TSLA', side: 'L', size: '4000000', price: '250000000', usd: '9000000', kind: 'cutclose' };
+  assert.deepEqual(describe(full), { action: 'Cut and closed long TSLA #7', detail: '4 @ $250.00', usd: 9 });
+});
+
+test('an open shows the fee it paid', () => {
+  const open = { type: 'PerpOpen', id: '5', ticker: 'NVDA', side: 'S', size: '500000', price: '180000000', margin: '45000000', fee: '90000' };
+  assert.deepEqual(describe(open), { action: 'Open short NVDA #5', detail: '0.5 @ $180.00 · margin $45.00 · fee $0.09', usd: -45.09 });
 });

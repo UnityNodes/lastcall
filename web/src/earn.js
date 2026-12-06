@@ -9,7 +9,7 @@ const num = (x, d = 2) => Number(x).toLocaleString('en-US', { maximumFractionDig
 const st = { tab: 'deposit', pool: null, me: null, bal: 0, busy: false };
 
 function maxFor() {
-  return st.tab === 'deposit' ? st.bal : (st.me ? st.me.value : 0);
+  return st.tab === 'deposit' ? st.bal : (st.me ? st.me.pay : 0);
 }
 
 function renderStats() {
@@ -37,16 +37,19 @@ function renderActions() {
   const p = st.pool, me = st.me;
   const rows = [];
   if (me && me.value > 0) rows.push(['Your position', `${money(me.value)}`]);
+  const short = me && me.value > 0 && me.pay < me.value - 0.005;
+  if (st.tab === 'withdraw' && short) rows.push(['Withdrawing all pays now', money(me.pay)]);
   if (st.tab === 'deposit' && amt > 0 && p) {
     rows.push(['You deposit', `${num(amt)} tUSD`]);
     rows.push(['Shares minted', num(amt / p.sharePrice, 4)]);
   }
-  if (st.tab === 'withdraw' && amt > 0 && me && me.value > 0) {
-    const frac = Math.min(1, amt / me.value);
-    rows.push(['You withdraw', money(Math.min(amt, me.value))]);
+  if (st.tab === 'withdraw' && amt > 0 && me && me.pay > 0) {
+    const frac = Math.min(1, amt / me.pay);
+    rows.push(['You receive', money(Math.min(amt, me.pay))]);
     rows.push(['Shares burned', num(me.shares * frac / 1e6, 4)]);
   }
-  $('#erows').innerHTML = rows.map(([k, v]) => `<div class="erow"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
+  $('#erows').innerHTML = rows.map(([k, v]) => `<div class="erow"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')
+    + (st.tab === 'withdraw' && short ? `<p class="enote">Trader wins have taken part of the free reserve, so it covers ${Math.round((me.pay / me.value) * 100)}% of the pool right now. Every depositor who leaves now gets that same share; what you leave behind stays with the depositors who wait, and comes back as the reserve refills.</p>` : '');
 
   // CTA
   const cta = $('#eCta');
@@ -62,7 +65,7 @@ async function refresh() {
   if (wallet.address) {
     [st.bal, st.me] = await Promise.all([
       balanceUSD(wallet.address).catch(() => 0),
-      poolOf(wallet.address).catch(() => ({ shares: 0, value: 0 })),
+      poolOf(wallet.address).catch(() => ({ shares: 0, value: 0, pay: 0 })),
     ]);
   } else { st.bal = 0; st.me = null; }
   renderStats();
@@ -93,9 +96,10 @@ $('#eCta').addEventListener('click', async () => {
       toast('Deposited to the pool', 'ok', gnowebUrl());
     } else {
       // convert the requested tUSD to shares to burn, capped at the full position
-      const me = st.me || { shares: 0, value: 0 };
-      const shares = amt >= Math.floor(me.value * 100) / 100 ? me.shares : Math.floor(me.shares * amt / me.value);
-      await poolWithdraw(shares);
+      const me = st.me || { shares: 0, value: 0, pay: 0 };
+      const all = amt >= Math.floor(me.pay * 100) / 100;
+      const shares = all ? me.shares : Math.floor(me.shares * amt / me.pay);
+      await poolWithdraw(shares, (all ? me.pay : amt) * 0.99);
       toast('Withdrawn from the pool', 'ok', gnowebUrl());
     }
     $('#eAmt').value = '';
