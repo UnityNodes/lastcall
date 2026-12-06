@@ -209,6 +209,7 @@ function setCta(label, lock) {
   const m = mk();
   if (!m.ref) { cta.textContent = 'No price for this market'; cta.disabled = true; return; }
   if (lastCallPassed(m.lastCallAt)) { cta.textContent = 'Last call has passed'; cta.disabled = true; return; }
+  if (st.open === false) { cta.textContent = 'Market closed: spot trades in US hours'; cta.disabled = true; return; }
   if (!(st.size >= MIN)) { cta.textContent = `Min ${MIN} ${sym()}`; cta.disabled = true; return; }
   if (st.size > MAXQ) { cta.textContent = `Max ${MAXQ} per trade`; cta.disabled = true; return; }
   if (st.side === 'sell' && st.size > (st.shares[st.tk] || 0) + 1e-9) { cta.textContent = st.pending.some((o) => o.kind === 'buy' && o.ticker === st.tk) ? `Not enough ${sym()} until your buy fills` : `Not enough ${sym()}`; cta.disabled = true; return; }

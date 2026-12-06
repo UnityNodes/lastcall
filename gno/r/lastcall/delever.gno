@@ -11,8 +11,6 @@ package lastcall
 
 import (
 	"time"
-
-	"gno.land/p/nt/ufmt/v0"
 )
 
 // AddMargin adds `amount` tUSD micro from the caller to their own position,
@@ -54,6 +52,10 @@ func Delever(cur realm, id uint64) {
 	if !payable(p, p.size, mark) {
 		panic("desk: the reserve cannot pay this cut in full right now")
 	}
+	cutDown(p, mark)
+}
+
+func cutDown(p *perp, mark int64) {
 	for i := 0; i < deleverPasses; i++ {
 		cut := deleverSize(p, mark, time.Now().Unix())
 		if cut > p.size-minTradeUnits {
@@ -113,13 +115,17 @@ func Overleveraged(offset, count int) string {
 		return out
 	}
 	eachPage(perps, offset, count, func(item any) {
-		p := item.(*perp)
-		if !IsFresh(p.ticker) || !pricedAfter(p.ticker, closedAt) {
-			return
-		}
-		if mark, _ := GetPrice(p.ticker); overLeveraged(p, mark) {
-			out = joinRow(out, ufmt.Sprintf("%d", p.id))
+		if p := item.(*perp); deleverActionable(p) {
+			out = joinRow(out, riskRow(p))
 		}
 	})
 	return out
+}
+
+func deleverActionable(p *perp) bool {
+	if marketOpen || !IsFresh(p.ticker) || !pricedAfter(p.ticker, closedAt) {
+		return false
+	}
+	mark, _ := GetPrice(p.ticker)
+	return overLeveraged(p, mark) && payable(p, p.size, mark)
 }

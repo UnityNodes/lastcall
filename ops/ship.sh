@@ -35,7 +35,10 @@ sudo systemctl restart "${UNITS[@]}"
 
 BACKUP="/etc/caddy/lastcall.caddy.bak-$(date +%s)"
 [ -f /etc/caddy/lastcall.caddy ] && sudo cp /etc/caddy/lastcall.caddy "$BACKUP"
-sudo install -m 0644 "$ROOT/ops/lastcall.caddy" /etc/caddy/lastcall.caddy
+SITE="$(mktemp)"
+"$NODE_BIN" "$ROOT/ops/csp.mjs" "$ROOT/web/dist" "$ROOT/ops/lastcall.caddy" > "$SITE"
+sudo install -m 0644 "$SITE" /etc/caddy/lastcall.caddy
+rm -f "$SITE"
 if ! grep -q '^import /etc/caddy/lastcall.caddy$' /etc/caddy/Caddyfile; then
   sudo cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.bak-lastcall-$(date +%s)"
   echo 'import /etc/caddy/lastcall.caddy' | sudo tee -a /etc/caddy/Caddyfile >/dev/null

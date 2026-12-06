@@ -16,7 +16,7 @@ func TestCloseCutsPositionsToTwoX(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur, "market is open", func() { Delever(cross(cur), id) })
 	marketOpen = false
 	quote("NVDA", 105_000000)
-	uassert.Equal(t, "1", Overleveraged(0, 10))
+	uassert.Equal(t, "1,1050000000", Overleveraged(0, 10))
 	Delever(cross(cur), id)
 	p := mustPerp(id)
 	if n := notionalMicroUSD(105_000000, p.size); n > p.margin*closedMaxLeverage {

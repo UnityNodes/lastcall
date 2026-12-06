@@ -7,8 +7,6 @@ package lastcall
 
 import (
 	"time"
-
-	"gno.land/p/nt/ufmt/v0"
 )
 
 // validateStops rejects stop prices on the wrong side of the current mark, which would
@@ -104,6 +102,14 @@ func TriggerStop(cur realm, id uint64) {
 	settlePerp(p, mark, "stop")
 }
 
+func stopActionable(p *perp) bool {
+	if !stopFillable(p) {
+		return false
+	}
+	mark, _ := GetPrice(p.ticker)
+	return payable(p, p.size, mark)
+}
+
 // --- reads ---
 
 // ReadyStops lists, within one page of open positions, the ids whose stop
@@ -111,8 +117,8 @@ func TriggerStop(cur realm, id uint64) {
 func ReadyStops(offset, count int) string {
 	out := ""
 	eachPage(perps, offset, count, func(item any) {
-		if p := item.(*perp); stopFillable(p) {
-			out = joinRow(out, ufmt.Sprintf("%d", p.id))
+		if p := item.(*perp); stopActionable(p) {
+			out = joinRow(out, riskRow(p))
 		}
 	})
 	return out

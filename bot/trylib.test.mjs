@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseOpen, parseClose, clientBucket, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle, holdsKey } from './trylib.mjs';
+import { parseOpen, parseClose, clientBucket, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle, holdsKey, otherSideTaken } from './trylib.mjs';
 
 test('accepts only a listed market and side', () => {
   assert.deepEqual(parseOpen({ ticker: 'NVDA', side: 'long', margin: 999 }), { ticker: 'NVDA', side: 'long' });
@@ -77,4 +77,14 @@ test('a close with a key the demo never gave out is refused before it spends an 
   assert.equal(holdsKey(state, 7, 'b'.repeat(32)), true);
   assert.equal(holdsKey(state, 5, 'c'.repeat(32)), false);
   assert.equal(holdsKey({ open: {}, pending: {} }, 5, 'a'.repeat(32)), false);
+});
+
+test('a try on the side another visitor holds is refused before it spends a slot', () => {
+  const perps = [['5', 'NVDA', 'L', '1000']];
+  const orders = [['8', 'market', 'TSLA', 'S', '1000'], ['9', 'buy', 'AAPL', 'L', '1000']];
+  assert.equal(otherSideTaken(perps, orders, 'NVDA', 'short'), true);
+  assert.equal(otherSideTaken(perps, orders, 'NVDA', 'long'), false);
+  assert.equal(otherSideTaken(perps, orders, 'TSLA', 'long'), true);
+  assert.equal(otherSideTaken(perps, orders, 'AAPL', 'short'), false);
+  assert.equal(otherSideTaken([], [], 'MSFT', 'short'), false);
 });

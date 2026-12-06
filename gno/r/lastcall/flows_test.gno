@@ -210,7 +210,7 @@ func TestLiquidatableListDrivesKeeper(cur realm, t *testing.T) {
 		t.Fatalf("healthy position listed: %q", got)
 	}
 	quote("AAPL", 90_000000)
-	if got := AllLiquidatable(0, 100); got != strconv.FormatUint(id, 10) {
+	if got := AllLiquidatable(0, 100); got != strconv.FormatUint(id, 10)+",900000000" {
 		t.Fatalf("underwater position missing: %q", got)
 	}
 	Liquidate(cross(cur), id)

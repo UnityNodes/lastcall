@@ -13,9 +13,19 @@ export const parseRows = (s) => (s ? s.split(';').map((line) => line.split(','))
 
 export const idsOf = (rows) => rows.map((r) => r[0]).filter(Boolean);
 
+export const oldestFirst = (rows) => idsOf(rows).sort((a, b) => Number(a) - Number(b));
+
+export const largestFirst = (rows) =>
+  rows.filter((r) => r[0]).sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0) || Number(a[0]) - Number(b[0])).map((r) => r[0]);
+
 export const nextSlot = (nowMs, everySec) => (Math.floor(nowMs / 1000 / everySec) + 1) * everySec * 1000;
 
-export const nextRegularSlot = (nowMs, lastStartedSec, everySec) => nextSlot(Math.max(nowMs, (lastStartedSec + everySec / 2) * 1000), everySec);
+export const nextRegularSlot = (nowMs, lastStartedSec, everySec, bound = {}) => {
+  const slot = nextSlot(Math.max(nowMs, (lastStartedSec + everySec / 2) * 1000), everySec);
+  if (!lastStartedSec || !bound.withinSec) return slot;
+  const grid = bound.gridSec || everySec;
+  return Math.min(slot, Math.floor((lastStartedSec + bound.withinSec) / grid) * grid * 1000);
+};
 
 export const observedAtOf = (raw) => Number([...(raw || '').matchAll(/\((\d+) int64\)/g)][1]?.[1] ?? 0);
 
@@ -89,14 +99,12 @@ export const planAttempts = (ids, failures, label, now, max) =>
   ids
     .map((id) => ({ id, seen: failures[`${label}:${id}`] }))
     .filter(({ seen }) => !(seen?.nextAt > now))
-    .sort((a, b) => (a.seen?.n ?? 0) - (b.seen?.n ?? 0) || Number(a.id) - Number(b.id))
+    .sort((a, b) => (a.seen?.n ?? 0) - (b.seen?.n ?? 0))
     .slice(0, max)
     .map(({ id }) => id);
 
-export const batchesOf = (ids, size) => {
-  const sorted = [...ids].sort((a, b) => Number(a) - Number(b));
-  return Array.from({ length: Math.ceil(sorted.length / size) }, (_, i) => sorted.slice(i * size, (i + 1) * size));
-};
+export const batchesOf = (ids, size) =>
+  Array.from({ length: Math.ceil(ids.length / size) }, (_, i) => ids.slice(i * size, (i + 1) * size));
 
 export const batchGas = (n, base, perItem) => base + n * perItem;
 

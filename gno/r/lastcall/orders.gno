@@ -151,6 +151,7 @@ func placePerp(owner address, kind, ticker string, isLong bool, size, margin, li
 // at the worst price it accepts and refunds the difference when it fills.
 // Returns the order id.
 func Buy(cur realm, ticker string, stockAmount int64) uint64 {
+	assertSpotOpen()
 	assertTradeSize(stockAmount)
 	_ = mustStock(ticker)
 	limit := bandPrice(freshPrice(ticker), true)
@@ -167,6 +168,7 @@ func Buy(cur realm, ticker string, stockAmount int64) uint64 {
 // Sell places an order to sell stockAmount units of sTicker. The shares are
 // burned now and minted back if the order is refunded. Returns the order id.
 func Sell(cur realm, ticker string, stockAmount int64) uint64 {
+	assertSpotOpen()
 	assertTradeSize(stockAmount)
 	s := mustStock(ticker)
 	mark := freshPrice(ticker)

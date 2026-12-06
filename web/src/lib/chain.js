@@ -7,7 +7,7 @@ import { deskEvents } from "./history.js";
 export const NET = {
   rpc: import.meta.env.VITE_RPC || "https://rpc.onyx.testnets.gno.land",
   chainId: "onyx-1",
-  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v8",
+  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v9",
   indexer: import.meta.env.VITE_INDEXER || "https://indexer.onyx.testnets.gno.land/graphql/query",
   gnoweb: "https://onyx.testnets.gno.land",
   faucet: "https://faucet.gno.land",
@@ -337,6 +337,7 @@ export const niceError = (e) => {
   if (/cannot be cancelled now/i.test(m)) return "This order fills at the current price, it cannot be cancelled now";
   if (/fills or is refunded/i.test(m)) return "Market orders fill or are refunded on the next price";
   if (/has been reached/i.test(m)) return "Your stop has been reached and closes at this price";
+  if (/spot trades while/i.test(m)) return "The US market is closed: spot trades in US hours, perps trade at up to 2×";
   if (/market is open/i.test(m)) return "The market is open, positions are only cut while it is closed";
   if (/no price/i.test(m)) return "No price for this market yet";
   if (/cannot cover/i.test(m)) return "The desk reserve cannot cover this sale right now";

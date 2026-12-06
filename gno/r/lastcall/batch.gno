@@ -42,6 +42,46 @@ func FillCloses(cur realm, ids string) int {
 	return n
 }
 
+// TriggerStops runs TriggerStop on each position among ids whose stop it would
+// close now. Permissionless. Returns how many it closed.
+func TriggerStops(cur realm, ids string) int {
+	return eachActionable(ids, stopActionable, func(p *perp) {
+		mark, _ := GetPrice(p.ticker)
+		settlePerp(p, mark, "stop")
+	})
+}
+
+// LiquidateMany runs Liquidate on each liquidatable position among ids.
+// Permissionless. Returns how many it liquidated.
+func LiquidateMany(cur realm, ids string) int {
+	return eachActionable(ids, liquidationActionable, func(p *perp) {
+		mark, _ := GetPrice(p.ticker)
+		settlePerp(p, mark, "liquidate")
+	})
+}
+
+// DeleverMany runs Delever on each position among ids it would cut now.
+// Permissionless. Returns how many it cut.
+func DeleverMany(cur realm, ids string) int {
+	return eachActionable(ids, deleverActionable, func(p *perp) {
+		mark, _ := GetPrice(p.ticker)
+		cutDown(p, mark)
+	})
+}
+
+func eachActionable(ids string, ready func(*perp) bool, act func(*perp)) int {
+	n := 0
+	for _, id := range batchIDs(ids) {
+		v := perps.Get(idKey(id))
+		if v == nil || !ready(v.(*perp)) {
+			continue
+		}
+		act(v.(*perp))
+		n++
+	}
+	return n
+}
+
 func batchIDs(ids string) []uint64 {
 	out := []uint64{}
 	if strings.TrimSpace(ids) == "" {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadEnv, qevalString, parseRows, idsOf, nextSlot, observedAtOf, nextRegularSlot, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly } from './lib.mjs';
+import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextRegularSlot, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly } from './lib.mjs';
 
 test('reads env lines and strips quotes', () => {
   assert.deepEqual(loadEnv('# c\nPOLL_SEC=45\r\nKEY="a b"\nbad line\n'), { POLL_SEC: '45', KEY: 'a b' });
@@ -65,11 +65,18 @@ test('execution is bounded and puts untried ids before failed ones', () => {
 });
 
 test('untried ids go oldest first, so a burst of new orders cannot push an older one past its price', () => {
-  assert.deepEqual(planAttempts(['30', '4', '12', '100'], {}, 'order', 0, 3), ['4', '12', '30']);
+  assert.deepEqual(planAttempts(oldestFirst(parseRows('30;4;12;100')), {}, 'order', 0, 3), ['4', '12', '30']);
+});
+
+test('risk actions go largest first, so dust positions cannot hold back a big one', () => {
+  const ids = largestFirst(parseRows('3,100;9,1000000;5,5000;7,1000000;;'));
+  assert.deepEqual(ids, ['7', '9', '5', '3']);
+  assert.deepEqual(planAttempts(ids, { 'delever:9': { n: 1, nextAt: 0 } }, 'delever', 10, 8), ['7', '5', '3', '9']);
+  assert.deepEqual(batchesOf(ids, 2), [['7', '9'], ['5', '3']]);
 });
 
 test('ready ids are filled in batches, oldest first, with gas for each id', () => {
-  assert.deepEqual(batchesOf(['9', '2', '30', '11', '5'], 2), [['2', '5'], ['9', '11'], ['30']]);
+  assert.deepEqual(batchesOf(oldestFirst(parseRows('9;2;30;11;5')), 2), [['2', '5'], ['9', '11'], ['30']]);
   assert.deepEqual(batchesOf([], 25), []);
   assert.equal(batchGas(3, 20_000_000, 25_000_000), 95_000_000);
 });
@@ -154,6 +161,29 @@ test('the regular slot right after an early cycle is skipped by both updaters', 
   assert.equal(nextRegularSlot(at('12:18:00') * 1000 + 300, at('12:18:00'), 60) / 1000, at('12:19:00'));
   assert.equal(nextRegularSlot(at('12:20:30') * 1000, at('12:18:00'), 60) / 1000, at('12:21:00'));
   assert.equal(nextRegularSlot(at('12:17:55') * 1000, 0, 540) / 1000, at('12:18:00'));
+});
+
+test('the next quote never comes so late that the last one goes stale', () => {
+  const at = (hms) => Date.UTC(2026, 11, 6, ...hms.split(':').map(Number)) / 1000;
+  const bound = { gridSec: 30, withinSec: 480 };
+  assert.equal(nextRegularSlot(at('12:22:43') * 1000, at('12:22:42'), 480, bound) / 1000, at('12:30:30'));
+  assert.equal(nextRegularSlot(at('12:16:01') * 1000, at('12:16:00'), 480, bound) / 1000, at('12:24:00'));
+  assert.equal(nextRegularSlot(at('12:20:30') * 1000, at('12:18:00'), 60, bound) / 1000, at('12:21:00'));
+  assert.equal(nextRegularSlot(at('12:17:55') * 1000, 0, 480, bound) / 1000, at('12:24:00'));
+  for (let offset = 0; offset < 480; offset += 30) {
+    const last = at('12:16:00') + offset + 12;
+    assert.ok(nextRegularSlot((last + 1) * 1000, last, 480, bound) / 1000 - last <= 480, `offset ${offset}`);
+  }
+});
+
+test('two updaters whose early quotes start a few seconds apart still quote together', () => {
+  const at = (hms) => Date.UTC(2026, 11, 6, ...hms.split(':').map(Number)) / 1000;
+  const bound = { gridSec: 30, withinSec: 480 };
+  for (let tick = 0; tick < 480; tick += 30) {
+    const a = at('12:16:00') + tick + 12;
+    const b = a + 3;
+    assert.equal(nextRegularSlot((a + 1) * 1000, a, 480, bound), nextRegularSlot((b + 1) * 1000, b, 480, bound), `tick ${tick}`);
+  }
 });
 
 test('a closed market quotes the official close of the last session, or nothing', () => {

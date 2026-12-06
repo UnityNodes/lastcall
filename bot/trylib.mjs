@@ -24,6 +24,12 @@ export const sameKey = (a, b) => typeof a === 'string' && a.length === b.length 
 export const holdsKey = (state, id, key) =>
   sameKey(state.open[id]?.key, key) || Object.values(state.pending).some((p) => sameKey(p.key, key));
 
+export function otherSideTaken(perpRows, orderRows, ticker, side) {
+  const other = side === 'long' ? 'S' : 'L';
+  return perpRows.some((r) => r[1] === ticker && r[2] === other)
+    || orderRows.some((r) => r[1] !== 'buy' && r[1] !== 'sell' && r[2] === ticker && r[3] === other);
+}
+
 export function clientBucket(ip) {
   if (!ip) return 'unknown';
   if (!ip.includes(':')) return ip;

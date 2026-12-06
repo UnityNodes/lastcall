@@ -19,6 +19,12 @@ func notionalMicroUSD(price, stockAmount int64) int64 {
 	return mulDiv(price, stockAmount, microUSD)
 }
 
+func assertSpotOpen() {
+	if !marketOpen {
+		panic("desk: spot trades while the US market is open; it is closed now")
+	}
+}
+
 func assertTradeSize(stockAmount int64) {
 	if stockAmount < minTradeUnits {
 		panic("desk: amount below minimum (0.001 share)")

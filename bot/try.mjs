@@ -8,7 +8,7 @@ import http from 'node:http';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { createGno } from './gno.mjs';
 import { qevalString, qevalInt, parseRows, parseUgnot, shouldTopUp } from './lib.mjs';
-import { parseOpen, parseClose, clientBucket, holdsKey, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle } from './trylib.mjs';
+import { parseOpen, parseClose, clientBucket, holdsKey, otherSideTaken, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle } from './trylib.mjs';
 
 const E = process.env;
 const need = (name) => { if (!E[name]) throw new Error(`${name} is not set`); return E[name]; };
@@ -67,6 +67,10 @@ function serial(job, counted = true) {
 const gnot = async () => parseUgnot(await gno.abci(`bank/balances/${CFG.address}`, ''));
 const chainPositions = async () => parseRows(qevalString(await gno.qeval(`PerpsOf("${CFG.address}")`))).map((r) => ({ id: Number(r[0]), ticker: r[1], closing: Number(r[11] || 0) }));
 const orderStatus = async (id) => qevalString(await gno.qeval(`OrderStatus(${Number(id)})`));
+const otherSideBusy = async (ticker, side) => otherSideTaken(
+  parseRows(qevalString(await gno.qeval(`PerpsOf("${CFG.address}")`))),
+  parseRows(qevalString(await gno.qeval(`OrdersOf("${CFG.address}")`))),
+  ticker, side);
 const isFresh = async (ticker) => /\btrue\b/.test(await gno.qeval(`IsFresh("${ticker}")`));
 
 class Refusal extends Error {
@@ -77,6 +81,7 @@ async function open({ ticker, side }, bucket) {
   if (Object.keys(state.open).length + Object.keys(state.pending).length >= CFG.maxOpen) throw new Refusal(429, 'the demo wallet is busy, try again in a few minutes');
   if (!await isFresh(ticker)) throw new Refusal(409, 'last call has passed: the price feed is quiet');
   if (await gnot() < CFG.gnotStop) throw new Refusal(503, 'the demo wallet is out of gas');
+  if (await otherSideBusy(ticker, side)) throw new Refusal(409, `another visitor's demo ${side === 'long' ? 'short' : 'long'} on s${ticker} is still open: try a ${side === 'long' ? 'short' : 'long'} or another market`);
   const day = takeSlot(state.daily, bucket, now(), CFG.dayRules);
   if (!day.ok) throw new Refusal(429, `that is ${CFG.dayRules.perClient} tries today, come back tomorrow`);
   const slot = takeSlot(state.usage, bucket, now(), CFG.rules);

@@ -17,7 +17,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { loadEnv, parseRows, idsOf, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, regularSession, soloPriceOk, spendEarly, nextSlot, nextRegularSlot, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
+import { loadEnv, parseRows, oldestFirst, largestFirst, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, regularSession, soloPriceOk, spendEarly, nextSlot, nextRegularSlot, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
 import { createGno } from './gno.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -33,17 +33,18 @@ const CFG = {
   key: ENV.GNOKEY_KEY || 'keeper',
   remote: ENV.REMOTE || 'https://rpc.onyx.testnets.gno.land:443',
   chainId: ENV.CHAINID || 'onyx-1',
-  pkgpath: ENV.PKGPATH || 'gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v8',
+  pkgpath: ENV.PKGPATH || 'gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v9',
   role: ENV.ROLE || 'keeper',
   primary: ENV.PRICE_PRIMARY || 'yahoo',
   tolerance: Number(ENV.PRICE_TOLERANCE || 0.02),
   closedTolerance: Number(ENV.PRICE_TOLERANCE_CLOSED || 0.05),
   soloMaxMove: Number(ENV.SOLO_MAX_MOVE || 0.1),
   pollSec: Number(ENV.POLL_SEC || 60),
-  pollClosedSec: Number(ENV.POLL_CLOSED_SEC || 540),
+  pollClosedSec: Number(ENV.POLL_CLOSED_SEC || 480),
   demandSec: Number(ENV.DEMAND_SEC || 30),
   earlyPerHour: Number(ENV.EARLY_PER_HOUR || 20),
   requestLagSec: Number(ENV.REQUEST_LAG_SEC || 12),
+  quoteWithinSec: Number(ENV.QUOTE_WITHIN_SEC || 480),
   indexer: ENV.INDEXER_URL || 'https://indexer.onyx.testnets.gno.land/graphql/query',
   address: ENV.KEEPER_ADDR || '',
   faucetUrl: ENV.FAUCET_URL || '',
@@ -283,11 +284,11 @@ async function waitForDeskPrice(ticker, since) {
 }
 
 async function act() {
-  await execute('order', 'OrderCount()', 'ReadyOrders', idsOf, 'FillOrder', 'FillOrders');
-  await execute('close', 'OpenPerpCount()', 'ReadyCloses', idsOf, 'FillClose', 'FillCloses');
-  await execute('stop', 'OpenPerpCount()', 'ReadyStops', idsOf, 'TriggerStop');
-  await execute('liquidation', 'OpenPerpCount()', 'AllLiquidatable', idsOf, 'Liquidate');
-  await execute('delever', 'OpenPerpCount()', 'Overleveraged', idsOf, 'Delever');
+  await execute('order', 'OrderCount()', 'ReadyOrders', oldestFirst, 'FillOrder', 'FillOrders');
+  await execute('close', 'OpenPerpCount()', 'ReadyCloses', oldestFirst, 'FillClose', 'FillCloses');
+  await execute('liquidation', 'OpenPerpCount()', 'AllLiquidatable', largestFirst, 'Liquidate', 'LiquidateMany');
+  await execute('stop', 'OpenPerpCount()', 'ReadyStops', largestFirst, 'TriggerStop', 'TriggerStops');
+  await execute('delever', 'OpenPerpCount()', 'Overleveraged', largestFirst, 'Delever', 'DeleverMany');
 }
 
 async function cycle(started) {
@@ -347,7 +348,7 @@ async function requested() {
 let earlyAt = [];
 
 async function waitForCycle(every, lastStarted) {
-  const due = nextRegularSlot(Date.now(), lastStarted, every);
+  const due = nextRegularSlot(Date.now(), lastStarted, every, { gridSec: CFG.demandSec, withinSec: CFG.quoteWithinSec });
   while (Date.now() < due) {
     const step = every > CFG.demandSec ? Math.min(nextSlot(Date.now(), CFG.demandSec), due) : due;
     await sleep(step - Date.now());

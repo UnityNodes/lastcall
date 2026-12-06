@@ -242,6 +242,19 @@ func Liquidate(cur realm, id uint64) {
 	settlePerp(p, mark, "liquidate")
 }
 
+func liquidationActionable(p *perp) bool {
+	if !IsFresh(p.ticker) {
+		return false
+	}
+	mark, _ := GetPrice(p.ticker)
+	return liquidatable(p, mark)
+}
+
+func riskRow(p *perp) string {
+	mark, _ := GetPrice(p.ticker)
+	return ufmt.Sprintf("%d,%d", p.id, notionalMicroUSD(mark, p.size))
+}
+
 // holdingFee is the borrow fee owed to the pool for keeping a position open:
 // holdRateBpsYear of the entry notional, prorated by seconds held. It prices the
 // pool's directional risk over time — the honest substitute for funding on an
@@ -369,12 +382,8 @@ func PerpsOf(owner address) string {
 func AllLiquidatable(offset, count int) string {
 	out := ""
 	eachPage(perps, offset, count, func(item any) {
-		p := item.(*perp)
-		if !IsFresh(p.ticker) {
-			return
-		}
-		if mark, _ := GetPrice(p.ticker); liquidatable(p, mark) {
-			out = joinRow(out, ufmt.Sprintf("%d", p.id))
+		if p := item.(*perp); liquidationActionable(p) {
+			out = joinRow(out, riskRow(p))
 		}
 	})
 	return out
