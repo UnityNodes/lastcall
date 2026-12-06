@@ -3,11 +3,11 @@
 // Every read/write is a real on-chain call through chain.js.
 import {
   MARKETS, markets, balanceUSD, stockBalance, reserveUSD, positions,
-  quote, buy, sell, marketOpen, avgEntry, readOrders, knownTicker, BAND, wallet, onWallet, gnowebUrl, niceError,
+  quote, buy, sell, marketOpen, avgEntry, readOrders, knownTicker, BAND, SPOT_FEE, wallet, onWallet, gnowebUrl, niceError,
 } from './lib/chain.js';
 import { runLastCall, lastCallPassed } from './lib/lastcall.js';
 import { mountHeader, toast, openConnect } from './lib/header.js';
-import { esc } from './lib/format.js';
+import { esc, floorQty, parseNum } from './lib/format.js';
 import { mountChart } from './lib/deskchart.js';
 import { watchRefunds } from './lib/settle.js';
 
@@ -15,7 +15,7 @@ mountHeader('Spot');
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const qs = new URLSearchParams(location.search);
 
-const FEE = 0.003;   // 0.30% each side
+const FEE = SPOT_FEE;
 const MIN = 0.001;   // min trade size in shares
 const MAXQ = 10000;  // desk max per trade
 
@@ -159,9 +159,9 @@ $$('.bs button').forEach((b) => (b.onclick = () => {
 /* ---------------- ticket ---------------- */
 function maxSpot() {
   const m = mk();
-  if (st.side === 'sell') return Math.min(MAXQ, Math.floor((st.shares[st.tk] || 0) * 1000) / 1000);
+  if (st.side === 'sell') return Math.min(MAXQ, floorQty(st.shares[st.tk] || 0));
   if (st.cash == null || !m.ref) return MAXQ;
-  return Math.min(MAXQ, Math.floor((st.cash / (m.ref * (1 + BAND) * (1 + FEE))) * 1000) / 1000);
+  return Math.min(MAXQ, floorQty(st.cash / (m.ref * (1 + BAND) * (1 + FEE))));
 }
 
 function renderTicket() {
@@ -211,7 +211,7 @@ function setCta(label, lock) {
   if (lastCallPassed(m.lastCallAt)) { cta.textContent = 'Last call has passed'; cta.disabled = true; return; }
   if (!(st.size >= MIN)) { cta.textContent = `Min ${MIN} ${sym()}`; cta.disabled = true; return; }
   if (st.size > MAXQ) { cta.textContent = `Max ${MAXQ} per trade`; cta.disabled = true; return; }
-  if (st.side === 'sell' && st.size > (st.shares[st.tk] || 0) + 1e-9) { cta.textContent = `Not enough ${sym()}`; cta.disabled = true; return; }
+  if (st.side === 'sell' && st.size > (st.shares[st.tk] || 0) + 1e-9) { cta.textContent = st.pending.some((o) => o.kind === 'buy' && o.ticker === st.tk) ? `Not enough ${sym()} until your buy fills` : `Not enough ${sym()}`; cta.disabled = true; return; }
   const est = st.size * m.ref * (1 + BAND) * (1 + FEE);
   if (st.side === 'buy' && st.cash != null && est > st.cash + 1e-9) { cta.textContent = 'Not enough tUSD'; cta.disabled = true; return; }
   cta.textContent = `${st.side === 'buy' ? 'Buy' : 'Sell'} ${shr(st.size)} ${sym()}`;
@@ -236,7 +236,7 @@ function scheduleQuote() {
 }
 
 const typedSize = (e) => {
-  const v = parseFloat(String(e.target.value).replace(',', '.'));
+  const v = parseNum(e.target.value);
   if (isNaN(v) || v <= 0) st.size = 0;
   else if (st.unit === 'usd') { const r = refNow(); st.size = r ? Math.round((v / r) * 1000) / 1000 : 0; }
   else st.size = Math.round(v * 1000) / 1000;
@@ -245,7 +245,7 @@ const typedSize = (e) => {
 $('#fSize').oninput = typedSize;
 $('#fSize').onchange = (e) => { typedSize(e); e.target.value = fieldStr(); };
 $$('#unitsw button').forEach((b) => (b.onclick = () => { if (st.unit === b.dataset.u) return; st.unit = b.dataset.u; $('#fSize').value = fieldStr(); renderTicket(); }));
-$$('#ticks button').forEach((b) => (b.onclick = () => { const cap = maxSpot(), p = +b.dataset.pc; st.size = Math.max(MIN, Math.floor(cap * p * 1000) / 1000); st.quoted = null; renderTicket(); scheduleQuote(); }));
+$$('#ticks button').forEach((b) => (b.onclick = () => { const cap = maxSpot(), p = +b.dataset.pc; st.size = Math.max(MIN, floorQty(cap * p)); st.quoted = null; renderTicket(); scheduleQuote(); }));
 
 $('#cta').onclick = async () => {
   if (!wallet.address) return openConnect();

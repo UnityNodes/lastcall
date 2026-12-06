@@ -9,6 +9,7 @@ export const symbolOf = (t) => "s" + t;
 export const knownTicker = (t) => { const u = String(t || "").toUpperCase(); return MARKETS.some((m) => m.ticker === u) ? u : MARKETS[0].ticker; };
 /** A market order, buy or sell fills on the next desk price if it is at most this much worse. */
 export const BAND = 0.02;
+export const SPOT_FEE = 0.003;
 
 const REFUND_REASONS = [
   [/^expired/, "it expired before a price came"],

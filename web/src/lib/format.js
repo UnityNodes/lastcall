@@ -13,4 +13,16 @@ export function left(sec) {
   return `${m}m ${String(Math.floor(sec % 60)).padStart(2, '0')}s`;
 }
 
-export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export const floorQty = (x) => Math.floor(Math.round(x * 1e6) / 1000) / 1000;
+
+export function parseNum(s) {
+  let t = String(s ?? '').trim().replace(/[\s_]/g, '');
+  if (t.includes('.')) t = t.replace(/,/g, '');
+  else if (/^\d{1,3}(,\d{3})+$/.test(t)) t = t.replace(/,/g, '');
+  else t = t.replace(',', '.');
+  return /^(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN;
+}
+
+export const exactPrice = (x) => String(Number(x.toFixed(6)));
+
+export const esc =(s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

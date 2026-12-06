@@ -17,13 +17,25 @@ export function deskEvents(txs, desk, owner) {
     .map((e) => ({ height: tx.block_height, type: e.type, ...Object.fromEntries(e.attrs.map((a) => [a.key, a.value])) })));
 }
 
+const POSITION_EVENTS = new Set(['PerpOpen', 'PerpClose', 'MarginAdd', 'CloseRequest', 'CloseExpire']);
+
+export function markFinalCuts(events, openIds) {
+  const seen = new Set();
+  return events.map((ev) => {
+    if (!POSITION_EVENTS.has(ev.type) || seen.has(ev.id)) return ev;
+    seen.add(ev.id);
+    return ev.type === 'PerpClose' && ev.kind === 'delever' && !openIds.has(String(ev.id)) ? { ...ev, final: true } : ev;
+  });
+}
+
 export function describe(ev) {
   const at = `${shares(ev.size)} @ ${dollars(ev.price)}`;
   switch (ev.type) {
     case 'Buy': return { action: `Buy s${ev.ticker}`, detail: at, usd: -amount(ev.usd) };
     case 'Sell': return { action: `Sell s${ev.ticker}`, detail: at, usd: amount(ev.usd) };
     case 'PerpOpen': return { action: `Open ${SIDE[ev.side]} ${ev.ticker} #${ev.id}`, detail: `${at} · margin ${dollars(ev.margin)}`, usd: -amount(ev.margin) };
-    case 'PerpClose': return { action: `${CLOSE[ev.kind] || 'Close'} ${SIDE[ev.side]} ${ev.ticker} #${ev.id}`, detail: ev.kind === 'delever' ? `${at} · ${dollars(ev.usd)} kept as margin` : at, usd: ev.kind === 'delever' ? null : amount(ev.usd) };
+    case 'PerpClose': if (ev.kind === 'delever' && ev.final) return { action: `Cut and closed ${SIDE[ev.side]} ${ev.ticker} #${ev.id}`, detail: at, usd: amount(ev.usd) };
+      return { action: `${CLOSE[ev.kind] || 'Close'} ${SIDE[ev.side]} ${ev.ticker} #${ev.id}`, detail: ev.kind === 'delever' ? `${at} · ${dollars(ev.usd)} kept as margin` : at, usd: ev.kind === 'delever' ? null : amount(ev.usd) };
     case 'OrderPlace': return { action: `Order #${ev.id}: ${orderName(ev)}`, detail: ev.kind === 'limit' ? `${at} · margin ${dollars(ev.margin)}` : `${shares(ev.size)} · next price, worst ${dollars(ev.price)}`, usd: null };
     case 'OrderFill': return { action: `Order #${ev.id} filled`, detail: ev.position ? `at ${dollars(ev.fill)} · position #${ev.position}` : `at ${dollars(ev.fill)}`, usd: null };
     case 'OrderRefund': return { action: `Order #${ev.id} ${ev.reason === 'cancel' ? 'cancelled' : 'refunded'}`, detail: ev.reason === 'cancel' ? orderName(ev) : `${orderName(ev)} · ${ev.reason}`, usd: null };

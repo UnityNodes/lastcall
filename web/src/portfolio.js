@@ -1,7 +1,7 @@
 // Spot + perp portfolio: tUSD cash, stock holdings, open perps and the total value,
 // all read live from the Onyx desk.
-import { wallet, onWallet, balanceUSD, positions, perps, ordersOf, avgEntry, history } from './lib/chain.js';
-import { describe } from './lib/history.js';
+import { wallet, onWallet, balanceUSD, positions, perps, ordersOf, avgEntry, history, SPOT_FEE } from './lib/chain.js';
+import { describe, markFinalCuts } from './lib/history.js';
 import { mountHeader, openConnect } from './lib/header.js';
 import { esc } from './lib/format.js';
 
@@ -26,19 +26,20 @@ async function load() {
   for (let i = 0; i < pos.length; i++) {
     const a = avgs[i];
     pos[i].avg = a;
-    pos[i].spotPnl = a > 0 && pos[i].ref != null ? (pos[i].ref - a) * pos[i].shares : null;
-    pos[i].spotRoi = a > 0 && pos[i].ref != null ? ((pos[i].ref - a) / a) * 100 : null;
+    const cost = a * (1 + SPOT_FEE), net = pos[i].ref == null ? null : pos[i].ref * (1 - SPOT_FEE);
+    pos[i].spotPnl = a > 0 && net != null ? (net - cost) * pos[i].shares : null;
+    pos[i].spotRoi = a > 0 && net != null ? ((net - cost) / cost) * 100 : null;
   }
   const stockVal = pos.reduce((s, p) => s + (p.value || 0), 0);
   const stockPnl = pos.reduce((s, p) => s + (p.spotPnl || 0), 0);
-  const perpEquity = pps.reduce((s, p) => s + p.margin + p.pnl, 0);
+  const perpEquity = pps.reduce((s, p) => s + Math.max(0, p.margin + p.pnl), 0);
   const held = ords.reduce((s, o) => s + (o.kind === 'sell' ? o.shares * o.mark : o.margin), 0);
   const total = (cash || 0) + stockVal + perpEquity + held;
 
   const cards = [
     ['Total value', money(total), 'total'],
     ['tUSD (cash)', money(cash), ''],
-    ...(pos.length ? [['Spot P&L', signedMoney(stockPnl), stockPnl >= 0 ? 'pos' : 'neg']] : []),
+    ...(pos.length ? [['Spot P&L after fees', signedMoney(stockPnl), stockPnl >= 0 ? 'pos' : 'neg']] : []),
     ...(pps.length ? [['Perp equity', money(perpEquity), '']] : []),
     ...(ords.length ? [['Held in orders', money(held), '']] : []),
     ...pos.map((p) => [esc(p.symbol), `${shr(p.shares)}`, '']),
@@ -84,7 +85,10 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'sho
 async function loadHistory() {
   if (!wallet.address) return;
   let events;
-  try { events = await history(wallet.address); }
+  try {
+    const [evs, open] = await Promise.all([history(wallet.address), perps(wallet.address)]);
+    events = markFinalCuts(evs, new Set(open.map((p) => String(p.id))));
+  }
   catch { $('#hpane').innerHTML = '<div class="empty-note">The Onyx indexer is not answering, history will be back shortly</div>'; return; }
   $('#hpane').innerHTML = !events.length
     ? '<div class="empty-note">No trades yet</div>'

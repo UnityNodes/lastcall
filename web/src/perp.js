@@ -3,14 +3,14 @@
 // is no perp-vs-spot basis to correct when mark = oracle). Every read/write is a
 // real on-chain call through chain.js. Spot lives on trade.html.
 import {
-  MARKETS, markets, balanceUSD, reserveUSD, freeReserveUSD, readPerps, readOrders, knownTicker, openPerp, closePerp, closePerpPart, oi, marketOpen,
+  MARKETS, markets, balanceUSD, reserveUSD, freeReserveUSD, readPerps, readOrders, knownTicker, openPerp, closePerp, closePerpPart, oi, accountOI, marketOpen,
   placeLimit, cancelOrder, setStops, addMargin, PERP, BAND,
   wallet, onWallet, gnowebUrl, niceError,
 } from './lib/chain.js';
 import { runLastCall, lastCallPassed } from './lib/lastcall.js';
 import { mountTry } from './lib/trydesk.js';
 import { mountHeader, toast, openConnect } from './lib/header.js';
-import { esc } from './lib/format.js';
+import { esc, floorQty, parseNum, exactPrice } from './lib/format.js';
 import { mountChart } from './lib/deskchart.js';
 import { watchRefunds } from './lib/settle.js';
 
@@ -33,6 +33,7 @@ const st = {
   perps: [],
   chg: {},      // 24h % by ticker, from daily candles
   oi: { long: 0, short: 0, cap: 0, maxLev: 10 },
+  acct: null,
   open: true,
   otype: 'market',   // 'market' | 'limit'
   limitPrice: 0,
@@ -48,6 +49,15 @@ const shr = (x) => (x == null ? '—' : Number(x).toLocaleString('en-US', { maxi
 const pct = (x) => (x == null || isNaN(x) ? '—' : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2) + '%');
 const refNow = () => mk().ref;
 const atTopLeverage = (market) => market && st.lev >= st.oi.maxLev;
+const topNote = (lim) => {
+  if (st.lev < st.oi.maxLev) return '';
+  if (isLong()) return lim ? '' : `At the top leverage the margin covers a fill up to ${BAND * 100}% higher, so a new quote cannot push the order over the limit. `;
+  return lim
+    ? 'At the top leverage, a short that fills above its limit opens a little smaller to fit the margin, and the unused fee comes back. '
+    : `At the top leverage the margin covers a fill up to ${BAND * 100}% higher; if the price rises further before the fill, the short opens a little smaller and the unused fee comes back. `;
+};
+const acctRoom = () => (st.acct?.cap ? Math.max(0, st.acct.cap - (isLong() ? st.acct.long : st.acct.short)) : null);
+const sideRoom = () => { const side = Math.max(0, (st.oi.cap || 0) - (isLong() ? st.oi.long : st.oi.short)); const mine = acctRoom(); return mine == null ? side : Math.min(side, mine); };
 const marginOf = (notional, market) => (notional / st.lev) * (atTopLeverage(market) ? 1 + BAND : 1);
 const refunds = watchRefunds((o, why) => toast(`Order #${o.id} for ${shr(o.shares)} ${o.symbol} was refunded: ${why}`, 'err'));
 // String shown in the Size field for the current unit: shares verbatim, or shares×mark as tUSD notional.
@@ -62,11 +72,11 @@ async function loadMarkets() {
   renderBar(); renderTicket();
 }
 async function loadAccount() {
-  if (!wallet.address) { st.cash = null; st.perps = []; st.orders = []; }
+  if (!wallet.address) { st.cash = null; st.perps = []; st.orders = []; st.acct = null; }
   else {
     const addr = wallet.address;
-    const [cash, pps, ords] = await Promise.all([balanceUSD(addr), readPerps(addr), readOrders(addr)]);
-    st.cash = cash; st.perps = pps; st.orders = ords.filter((o) => o.kind === 'market' || o.kind === 'limit');
+    const [cash, pps, ords, acct] = await Promise.all([balanceUSD(addr), readPerps(addr), readOrders(addr), accountOI(st.tk, addr).catch(() => st.acct)]);
+    st.cash = cash; st.acct = acct; st.perps = pps; st.orders = ords.filter((o) => o.kind === 'market' || o.kind === 'limit');
     refunds(addr, st.orders);
   }
   renderBar(); renderPositions(); renderTicket();
@@ -75,7 +85,7 @@ async function agreesToPayout(profit) {
   if (profit <= 0) return true;
   const free = await freeReserveUSD();
   if (free == null || profit <= free) return true;
-  return confirm(`The desk reserve can pay only ${money(free)} of your ${money(profit)} profit right now. Closing gives up the rest. Close anyway?`);
+  return confirm(`The desk reserve can pay only ${money(free)} of your ${money(profit)} profit right now. Your close waits until it can pay in full, and lapses after 15 minutes if it cannot. Request it anyway?`);
 }
 async function loadReserve() { st.reserve = await reserveUSD().catch(() => null); renderBar(); }
 async function loadMarket() { st.open = await marketOpen().catch(() => st.open); await loadOI(); }
@@ -95,6 +105,7 @@ async function loadChg() {
 // per-market open interest + caps + per-asset max leverage
 async function loadOI() {
   st.oi = await oi(st.tk).catch(() => st.oi);
+  st.acct = wallet.address ? await accountOI(st.tk, wallet.address).catch(() => st.acct) : null;
   const lev = document.getElementById('lev');
   if (lev) { lev.max = String(st.oi.maxLev); if (st.lev > st.oi.maxLev) st.lev = st.oi.maxLev; }
   renderBar(); renderTicket();
@@ -172,7 +183,7 @@ function renderPositions() {
   pane.querySelectorAll('[data-part]').forEach((b) => (b.onclick = async () => {
     const id = +b.dataset.part, f = +b.dataset.f;
     const pos = st.perps.find((x) => x.id === id); if (!pos) return;
-    const sz = Math.min(pos.shares, Math.max(MIN, Math.floor(pos.shares * f * 1000) / 1000));
+    const sz = Math.min(pos.shares, Math.max(MIN, floorQty(pos.shares * f)));
     b.disabled = true; const lbl = b.textContent; b.textContent = '…';
     if (!await agreesToPayout(pos.pnl * (sz / pos.shares))) { b.disabled = false; b.textContent = lbl; return; }
     try { await closePerpPart(id, sz); toast(`Closing ${Math.round(f * 100)}% of #${id} on the next price`, 'ok', gnowebUrl()); await Promise.all([loadAccount(), loadReserve()]); }
@@ -188,7 +199,7 @@ function renderPositions() {
     const pos = st.perps.find((x) => x.id === id); if (!pos) return;
     const need = Math.max(0, Math.ceil(((pos.shares * pos.mark * (1 + BAND)) / PERP.closedLeverage - pos.margin) * 100) / 100);
     const raw = prompt(`Add tUSD margin to #${id}. ${need > 0 ? `${money(need)} keeps it at ${PERP.closedLeverage}× through the close.` : ''}`, need > 0 ? need.toFixed(2) : '');
-    const usd = parseFloat(String(raw ?? '').replace(',', '.'));
+    const usd = parseNum(raw);
     if (!(usd > 0)) return;
     b.disabled = true;
     try { await addMargin(id, usd); toast(`Added ${money(usd)} margin to #${id}`, 'ok', gnowebUrl()); await loadAccount(); }
@@ -196,8 +207,9 @@ function renderPositions() {
   }));
   pane.querySelectorAll('[data-setstops]').forEach((b) => (b.onclick = async () => {
     const id = +b.dataset.setstops;
-    const sl = parseFloat(String(pane.querySelector(`[data-sl="${id}"]`).value).replace(',', '.')) || 0;
-    const tp = parseFloat(String(pane.querySelector(`[data-tp="${id}"]`).value).replace(',', '.')) || 0;
+    const read = (k) => { const raw = pane.querySelector(`[data-${k}="${id}"]`).value.trim(); return raw === '' ? 0 : parseNum(raw); };
+    const sl = read('sl'), tp = read('tp');
+    if (isNaN(sl) || isNaN(tp)) { toast('Type a price, or leave the field empty to clear that stop', 'err'); return; }
     const lbl = b.textContent; b.disabled = true; b.textContent = '…';
     try { await setStops(id, sl, tp); toast(sl || tp ? 'Stops set' : 'Stops cleared', 'ok', gnowebUrl()); await loadAccount(); }
     catch (e) { toast(niceError(e), 'err'); b.disabled = false; b.textContent = lbl; }
@@ -251,8 +263,8 @@ async function onStopDrag(itemId, price) {
 
 // Inline stop-loss / take-profit editor for one position (USD/share; blank clears a leg).
 function stopsCell(p) {
-  const sl = p.stopLoss > 0 ? p.stopLoss.toFixed(2) : '';
-  const tp = p.takeProfit > 0 ? p.takeProfit.toFixed(2) : '';
+  const sl = p.stopLoss > 0 ? exactPrice(p.stopLoss) : '';
+  const tp = p.takeProfit > 0 ? exactPrice(p.takeProfit) : '';
   return `<div class="stopsc">
     <input class="sin neg" data-sl="${p.id}" value="${sl}" placeholder="SL" inputmode="decimal" aria-label="Stop-loss price">
     <input class="sin pos" data-tp="${p.id}" value="${tp}" placeholder="TP" inputmode="decimal" aria-label="Take-profit price">
@@ -289,13 +301,13 @@ $$('#otabs button').forEach((b) => (b.onclick = () => {
   $$('#otabs button').forEach((x) => x.classList.toggle('on', x.dataset.o === st.otype));
   renderTicket();
 }));
-$('#fLimit').oninput = (e) => { const v = parseFloat(String(e.target.value).replace(',', '.')); st.limitPrice = isNaN(v) || v <= 0 ? 0 : v; renderTicket(); };
+$('#fLimit').oninput = (e) => { const v = parseNum(e.target.value); st.limitPrice = isNaN(v) || v <= 0 ? 0 : v; renderTicket(); };
 
 function maxPerp() {
   const m = mk();
   if (st.cash == null || !m.ref) return MAXQ;
   const perShare = marginOf(m.ref, st.otype === 'market') + m.ref * PERP.feeRate;
-  return Math.min(MAXQ, Math.floor((st.cash / perShare) * 1000) / 1000);
+  return Math.min(MAXQ, floorQty(st.cash / perShare));
 }
 function liqPreview(entry, shares, margin) {
   const drop = (margin * (1 - PERP.maintRate)) / shares;
@@ -324,7 +336,7 @@ function renderTicket() {
   if (lim) {
     const cond = isLong() ? '≤' : '≥';
     const liq = (px && st.size) ? liqPreview(px, st.size, margin) : null;
-    if ($('#limHint')) $('#limHint').textContent = m.ref ? `mark ${money(m.ref)}` : '';
+    if ($('#limHint')) $('#limHint').textContent = !m.ref ? '' : px && (isLong() ? px >= m.ref : px <= m.ref) ? `mark ${money(m.ref)} · already reached, fills on the next price` : `mark ${money(m.ref)}${px ? ` · waits until the mark ${isLong() ? 'falls' : 'rises'} to ${money(px)}` : ''}`;
     $('#sizenote').textContent = (m.ref ? `${shr(st.size)} ${sym()} · ${st.lev}× · opens when mark ${cond} ${px ? money(px) : '—'}` : 'No price yet')
       + (wallet.address ? ` · ${money(st.cash)} tUSD free` : '');
     rows = [
@@ -351,7 +363,7 @@ function renderTicket() {
       ['', 'Price impact', `${(impBps / 100).toFixed(2)}%`],
       ['', 'Liq. price', money(liq)],
       ['', 'Notional', money(notional)],
-      ['', `${isLong() ? 'Long' : 'Short'} capacity`, money(Math.max(0, (st.oi.cap || 0) - (isLong() ? st.oi.long : st.oi.short)))],
+      ['', `${isLong() ? 'Long' : 'Short'} capacity`, money(sideRoom())],
       ['', 'Open fee', `0.10% · ${money(fee)}`],
     ];
   }
@@ -359,7 +371,7 @@ function renderTicket() {
   const closed = st.open
     ? (st.lev > PERP.closedLeverage ? `<div class="warnbox"><i>!</i><span>Last call: when the US market closes, positions above ${PERP.closedLeverage}× are cut to ${PERP.closedLeverage}×, because the price can gap before it reopens. Add margin before the close to keep the full size.</span></div>` : '')
     : `<div class="warnbox"><i>!</i><span>US market closed: new perps are capped at ${st.oi.maxLev}× until the open and positions above it are cut to it, because the price can gap when it reopens. Closing works as usual; the mark is the last close.</span></div>`;
-  $('#notes').innerHTML = closed + `<div class="warnbox"><i>!</i><span>${atTopLeverage(!lim) && BAND ? `At the top leverage the margin covers a fill up to ${BAND * 100}% away, so a new quote cannot push the order over the limit. ` : ''}Isolated margin. If ${esc(st.tk)} ${isLong() ? 'falls' : 'rises'} to the liq. price you lose this margin. No funding; a 10%/yr borrow fee accrues to the pool while the position is open.</span></div>`;
+  $('#notes').innerHTML = closed + `<div class="warnbox"><i>!</i><span>${topNote(lim)}Isolated margin. If ${esc(st.tk)} ${isLong() ? 'falls' : 'rises'} to the liq. price you lose this margin. No funding; a 10%/yr borrow fee accrues to the pool while the position is open.</span></div>`;
   $('#qline').innerHTML = `<span>${st.lev}× ${st.side}${lim ? ' · limit' : ''}</span><span>Desk perp</span>`;
   setCta();
 }
@@ -382,13 +394,14 @@ function setCta(label, lock) {
   if (!lim) {
     const used = isLong() ? st.oi.long : st.oi.short;
     if (st.oi.cap && used + notional > st.oi.cap + 1e-6) { cta.textContent = `${isLong() ? 'Long' : 'Short'} OI cap reached`; cta.disabled = true; return; }
+    if (acctRoom() != null && notional > acctRoom() + 1e-6) { cta.textContent = `Over your ${money(st.acct.cap)} ${isLong() ? 'long' : 'short'} limit in ${sym()}`; cta.disabled = true; return; }
   }
   cta.textContent = lim ? `Place ${isLong() ? 'long' : 'short'} limit` : `${isLong() ? 'Long' : 'Short'} ${shr(st.size)} ${sym()} · ${st.lev}×`;
   cta.disabled = st.busy;
 }
 
 const typedSize = (e) => {
-  const v = parseFloat(String(e.target.value).replace(',', '.'));
+  const v = parseNum(e.target.value);
   if (isNaN(v) || v <= 0) st.size = 0;
   else if (st.unit === 'usd') { const r = refNow(); st.size = r ? Math.round((v / r) * 1000) / 1000 : 0; }
   else st.size = Math.round(v * 1000) / 1000;
@@ -396,7 +409,7 @@ const typedSize = (e) => {
 };
 $('#fSize').oninput = typedSize;
 $('#fSize').onchange = (e) => { typedSize(e); e.target.value = fieldStr(); };
-$$('#ticks button').forEach((b) => (b.onclick = () => { st.size = Math.max(MIN, Math.floor(maxPerp() * (+b.dataset.pc) * 1000) / 1000); renderTicket(); }));
+$$('#ticks button').forEach((b) => (b.onclick = () => { st.size = Math.max(MIN, floorQty(maxPerp() * (+b.dataset.pc))); renderTicket(); }));
 $$('#unitsw button').forEach((b) => (b.onclick = () => { if (st.unit === b.dataset.u) return; st.unit = b.dataset.u; $('#fSize').value = fieldStr(); renderTicket(); }));
 
 $('#cta').onclick = async () => {
@@ -432,7 +445,7 @@ function renderInfo() {
     ['Liquidation', 'at 10% maintenance margin'],
     ['Trade fee', '0.10% of notional each side'],
     ['Borrow fee', '10%/yr on notional, to the pool'],
-    ['OI cap', `${money(st.oi.cap)} per side`],
+    ['OI cap', `${money(st.oi.cap)} per side, ${money(st.oi.cap / 5)} of it per account`],
     ['Contracts', `<a href="${gnowebUrl()}" target="_blank" rel="noopener">View on gnoweb</a>`],
   ];
   $('#ppane-info').innerHTML = rows.map(([k, v]) => `<div class="r"><span class="k">${k}</span><span class="v" style="font-family:var(--sans)">${v}</span></div>`).join('');

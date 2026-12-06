@@ -13,8 +13,8 @@ export const NET = {
   faucet: "https://faucet.gno.land",
   name: "Onyx testnet",
 };
-import { MARKETS, symbolOf, knownTicker, BAND, refundReason } from "./markets.js";
-export { MARKETS, symbolOf, knownTicker, BAND, refundReason };
+import { MARKETS, symbolOf, knownTicker, BAND, SPOT_FEE, refundReason } from "./markets.js";
+export { MARKETS, symbolOf, knownTicker, BAND, SPOT_FEE, refundReason };
 const MICRO = 1_000_000;
 const GAS = { wanted: 40_000_000, fee: 48_000 };
 
@@ -267,6 +267,13 @@ export async function oi(ticker) {
   return { long: long / MICRO, short: short / MICRO, cap: cap / MICRO, maxLev: maxLev || PERP.maxLeverage };
 }
 
+/** One account's open interest in a market: long/short notional and the per-account cap per side (tUSD). */
+export async function accountOI(ticker, addr) {
+  const s = unquote(await safe(qeval(`AccountOIOf("${addr}","${ticker}")`)));
+  const [long, short, cap] = (s || "0,0,0").split(",").map((x) => Number(x) || 0);
+  return { long: long / MICRO, short: short / MICRO, cap: cap / MICRO };
+}
+
 /* ---------------- history (indexer) ---------------- */
 async function gql(query, variables) {
   const r = await fetch(NET.indexer, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query, variables }) });
@@ -336,5 +343,6 @@ export const niceError = (e) => {
   if (/under water/i.test(m)) return "The pool is under water, deposits are paused";
   if (/0\.1 share/i.test(m)) return "Keep at least 0.1 pool share, or withdraw everything";
   if (/InsufficientBalance|insufficient/i.test(m)) return "Not enough balance";
-  return m.split("\n")[0].slice(0, 160);
+  const line = m.split("\n")[0].replace(/^.*?\b(desk|pool): /, "").slice(0, 160);
+  return line.charAt(0).toUpperCase() + line.slice(1);
 };

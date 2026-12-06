@@ -40,3 +40,15 @@ test('a cut at the close keeps its proceeds as margin', () => {
   assert.deepEqual(describe(cut), { action: 'Cut to 2× long TSLA #7', detail: '4 @ $250.00 · $9.00 kept as margin', usd: null });
   assert.equal(describe({ type: 'MarginAdd', id: '7', ticker: 'TSLA', side: 'L', usd: '50000000', margin: '150000000' }).usd, -50);
 });
+
+test('a cut that closed the whole position reads as paid out, a partial cut as kept', async () => {
+  const { markFinalCuts } = await import('./history.js');
+  const full = { type: 'PerpClose', id: '7', ticker: 'TSLA', side: 'L', size: '4000000', price: '250000000', usd: '9000000', kind: 'delever' };
+  const kept = { ...full, id: '8' };
+  const later = { type: 'PerpClose', id: '9', ticker: 'TSLA', side: 'L', size: '1000000', price: '250000000', usd: '5000000', kind: 'close' };
+  const earlierCut = { ...full, id: '9' };
+  const marked = markFinalCuts([full, kept, later, earlierCut], new Set(['8']));
+  assert.deepEqual(describe(marked[0]), { action: 'Cut and closed long TSLA #7', detail: '4 @ $250.00', usd: 9 });
+  assert.equal(describe(marked[1]).detail, '4 @ $250.00 · $9.00 kept as margin');
+  assert.equal(describe(marked[3]).detail, '4 @ $250.00 · $9.00 kept as margin');
+});
