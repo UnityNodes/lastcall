@@ -7,7 +7,7 @@ import { deskEvents } from "./history.js";
 export const NET = {
   rpc: import.meta.env.VITE_RPC || "https://rpc.onyx.testnets.gno.land",
   chainId: "onyx-1",
-  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v4",
+  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v5",
   indexer: import.meta.env.VITE_INDEXER || "https://indexer.onyx.testnets.gno.land/graphql/query",
   gnoweb: "https://onyx.testnets.gno.land",
   faucet: "https://faucet.gno.land",

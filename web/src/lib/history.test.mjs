@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deskEvents, describe } from './history.js';
 
-const DESK = 'gno.land/r/x/lastcall/v4';
+const DESK = 'gno.land/r/x/lastcall/v5';
 const ME = 'g1me';
 const ev = (type, pkg, attrs) => ({ type, pkg_path: pkg, attrs: Object.entries(attrs).map(([key, value]) => ({ key, value })) });
 
