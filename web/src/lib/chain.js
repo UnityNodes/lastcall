@@ -7,14 +7,14 @@ import { deskEvents } from "./history.js";
 export const NET = {
   rpc: import.meta.env.VITE_RPC || "https://rpc.onyx.testnets.gno.land",
   chainId: "onyx-1",
-  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v7",
+  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v8",
   indexer: import.meta.env.VITE_INDEXER || "https://indexer.onyx.testnets.gno.land/graphql/query",
   gnoweb: "https://onyx.testnets.gno.land",
   faucet: "https://faucet.gno.land",
   name: "Onyx testnet",
 };
-import { MARKETS, symbolOf, knownTicker, BAND, SPOT_FEE, refundReason } from "./markets.js";
-export { MARKETS, symbolOf, knownTicker, BAND, SPOT_FEE, refundReason };
+import { MARKETS, symbolOf, knownTicker, BAND, SPOT_FEE, MAX_WAITING, refundReason } from "./markets.js";
+export { MARKETS, symbolOf, knownTicker, BAND, SPOT_FEE, MAX_WAITING, refundReason };
 const MICRO = 1_000_000;
 const GAS = { wanted: 40_000_000, fee: 48_000 };
 

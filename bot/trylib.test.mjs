@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseOpen, parseClose, clientBucket, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle } from './trylib.mjs';
+import { parseOpen, parseClose, clientBucket, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle, holdsKey } from './trylib.mjs';
 
 test('accepts only a listed market and side', () => {
   assert.deepEqual(parseOpen({ ticker: 'NVDA', side: 'long', margin: 999 }), { ticker: 'NVDA', side: 'long' });
@@ -69,4 +69,12 @@ test('a filled order hands its close key to the position, a refund drops it', ()
   const next = settle({ open: {}, pending }, { 5: 'filled:12', 6: 'refunded:price moved', 7: 'pending' }, 100);
   assert.deepEqual(next.open, { 12: { key: 'a'.repeat(32), openedAt: 100 } });
   assert.deepEqual(Object.keys(next.pending), ['7']);
+});
+
+test('a close with a key the demo never gave out is refused before it spends an attempt', () => {
+  const state = { open: { 5: { key: 'a'.repeat(32) } }, pending: { 9: { key: 'b'.repeat(32) } } };
+  assert.equal(holdsKey(state, 5, 'a'.repeat(32)), true);
+  assert.equal(holdsKey(state, 7, 'b'.repeat(32)), true);
+  assert.equal(holdsKey(state, 5, 'c'.repeat(32)), false);
+  assert.equal(holdsKey({ open: {}, pending: {} }, 5, 'a'.repeat(32)), false);
 });

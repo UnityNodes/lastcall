@@ -16,7 +16,7 @@ gnomcp was built from source (`gnoverse/gno-mcp@63d7844`,
 `simulate: tx decode error`.
 
 ```bash
-R=gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v7
+R=gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v8
 GNOMCP_BIN=/path/to/gnomcp node tools/gnomcp/trade.mjs '[
   ["gno_key_generate", {"profile":"testnet"}],
   ["gno_faucet_fund",  {"profile":"testnet"}],

@@ -10,6 +10,7 @@ export const knownTicker = (t) => { const u = String(t || "").toUpperCase(); ret
 /** A market order, buy or sell fills on the next desk price if it is at most this much worse. */
 export const BAND = 0.02;
 export const SPOT_FEE = 0.003;
+export const MAX_WAITING = 5;
 
 const REFUND_REASONS = [
   [/^expired/, "it expired before a price came"],

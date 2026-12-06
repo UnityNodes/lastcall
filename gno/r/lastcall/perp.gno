@@ -387,19 +387,23 @@ func ReadyCloses(offset, count int) string {
 	now := time.Now().Unix()
 	eachPage(perps, offset, count, func(item any) {
 		p := item.(*perp)
-		if p.closeAt == 0 {
-			return
-		}
-		if now-p.closeAt > orderTTL || missedNextPrice(p.ticker, p.closeAt) {
-			out = joinRow(out, ufmt.Sprintf("%d", p.id))
-			return
-		}
-		if !pricedAfterRequest(p.ticker, p.closeAt) || !IsFresh(p.ticker) {
-			return
-		}
-		if mark, _ := GetPrice(p.ticker); payable(p, closingSize(p), mark) {
+		if closeActionable(p, now) {
 			out = joinRow(out, ufmt.Sprintf("%d", p.id))
 		}
 	})
 	return out
+}
+
+func closeActionable(p *perp, now int64) bool {
+	if p.closeAt == 0 {
+		return false
+	}
+	if now-p.closeAt > orderTTL || missedNextPrice(p.ticker, p.closeAt) {
+		return true
+	}
+	if !pricedAfterRequest(p.ticker, p.closeAt) || !IsFresh(p.ticker) {
+		return false
+	}
+	mark, _ := GetPrice(p.ticker)
+	return payable(p, closingSize(p), mark)
 }

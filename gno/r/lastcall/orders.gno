@@ -25,8 +25,9 @@ import (
 )
 
 const (
-	marketBandBps = 200
-	orderTTL      = 900
+	marketBandBps    = 200
+	orderTTL         = 900
+	maxPendingOrders = 5
 )
 
 type order struct {
@@ -81,6 +82,9 @@ func pay(to address, amount int64) {
 }
 
 func queue(o *order) uint64 {
+	if pendingCount(o.owner) >= maxPendingOrders {
+		panic(ufmt.Sprintf("desk: this account already has %d orders waiting; let one fill or cancel it", maxPendingOrders))
+	}
 	nextOrderID++
 	o.id = nextOrderID
 	o.placedAt = time.Now().Unix()
@@ -127,6 +131,9 @@ func placePerp(owner address, kind, ticker string, isLong bool, size, margin, li
 	}
 	if holdsOtherSide(owner, ticker, isLong) {
 		panic("desk: this account holds the other side of this market; close it first")
+	}
+	if waitsOnOtherSide(owner, ticker, isLong) {
+		panic("desk: this account has an order waiting on the other side of this market")
 	}
 	if kind == "market" && sideOI(ticker, isLong)+notional > oiCap(ticker) {
 		panic("desk: open-interest cap reached for this side")
@@ -390,6 +397,25 @@ func refund(o *order, reason string) {
 	emitOrder("OrderRefund", o, "reason", reason)
 }
 
+func pendingCount(owner address) int {
+	v := ownerOrders.Get(owner.String())
+	if v == nil {
+		return 0
+	}
+	return v.(*avl.Tree).Size()
+}
+
+func waitsOnOtherSide(owner address, ticker string, isLong bool) bool {
+	found := false
+	eachOwned(ownerOrders, owner, func(item any) {
+		o := item.(*order)
+		if isPerpOrder(o) && o.ticker == ticker && o.isLong != isLong {
+			found = true
+		}
+	})
+	return found
+}
+
 func done(o *order, result string) {
 	if o.kind == "sell" {
 		sellSize[o.ticker] -= o.size
@@ -431,14 +457,19 @@ func ReadyOrders(offset, count int) string {
 	now := time.Now().Unix()
 	eachPage(orders, offset, count, func(item any) {
 		o := item.(*order)
-		expired := o.kind != "limit" && (now-o.placedAt > orderTTL || missedNextPrice(o.ticker, o.placedAt))
-		ready := pricedAfterRequest(o.ticker, o.placedAt) && IsFresh(o.ticker)
-		if o.kind == "limit" {
-			ready = fillable(o)
-		}
-		if expired || ready {
+		if orderActionable(o, now) {
 			out = joinRow(out, ufmt.Sprintf("%d", o.id))
 		}
 	})
 	return out
+}
+
+func orderActionable(o *order, now int64) bool {
+	if o.kind == "limit" {
+		return fillable(o)
+	}
+	if now-o.placedAt > orderTTL || missedNextPrice(o.ticker, o.placedAt) {
+		return true
+	}
+	return pricedAfterRequest(o.ticker, o.placedAt) && IsFresh(o.ticker)
 }

@@ -3,7 +3,7 @@
 // Every read/write is a real on-chain call through chain.js.
 import {
   MARKETS, markets, balanceUSD, stockBalance, reserveUSD, positions,
-  quote, buy, sell, marketOpen, avgEntry, readOrders, knownTicker, BAND, SPOT_FEE, wallet, onWallet, gnowebUrl, niceError,
+  quote, buy, sell, marketOpen, avgEntry, readOrders, knownTicker, BAND, SPOT_FEE, MAX_WAITING, wallet, onWallet, gnowebUrl, niceError,
 } from './lib/chain.js';
 import { runLastCall, lastCallPassed } from './lib/lastcall.js';
 import { mountHeader, toast, openConnect } from './lib/header.js';
@@ -69,7 +69,7 @@ async function loadMarkets() {
   renderBar(); renderMarkets(); renderTicket();
 }
 async function loadAccount() {
-  if (!wallet.address) { st.cash = null; st.shares = {}; st.positions = []; st.pending = []; }
+  if (!wallet.address) { st.cash = null; st.shares = {}; st.positions = []; st.pending = []; st.waiting = 0; }
   else {
     const [cash, pos, ords, ...bals] = await Promise.all([
       balanceUSD(wallet.address),
@@ -77,7 +77,7 @@ async function loadAccount() {
       readOrders(wallet.address),
       ...MARKETS.map((m) => stockBalance(m.ticker, wallet.address)),
     ]);
-    st.cash = cash; st.positions = pos; st.pending = ords.filter((o) => o.kind === 'buy' || o.kind === 'sell');
+    st.cash = cash; st.positions = pos; st.waiting = ords.length; st.pending = ords.filter((o) => o.kind === 'buy' || o.kind === 'sell');
     refunds(wallet.address, st.pending);
     st.shares = Object.fromEntries(MARKETS.map((m, i) => [m.ticker, bals[i]]));
   }
@@ -212,6 +212,7 @@ function setCta(label, lock) {
   if (!(st.size >= MIN)) { cta.textContent = `Min ${MIN} ${sym()}`; cta.disabled = true; return; }
   if (st.size > MAXQ) { cta.textContent = `Max ${MAXQ} per trade`; cta.disabled = true; return; }
   if (st.side === 'sell' && st.size > (st.shares[st.tk] || 0) + 1e-9) { cta.textContent = st.pending.some((o) => o.kind === 'buy' && o.ticker === st.tk) ? `Not enough ${sym()} until your buy fills` : `Not enough ${sym()}`; cta.disabled = true; return; }
+  if (st.waiting >= MAX_WAITING) { cta.textContent = `${MAX_WAITING} orders waiting: let one fill`; cta.disabled = true; return; }
   const est = st.size * m.ref * (1 + BAND) * (1 + FEE);
   if (st.side === 'buy' && st.cash != null && est > st.cash + 1e-9) { cta.textContent = 'Not enough tUSD'; cta.disabled = true; return; }
   cta.textContent = `${st.side === 'buy' ? 'Buy' : 'Sell'} ${shr(st.size)} ${sym()}`;

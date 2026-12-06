@@ -21,6 +21,9 @@ export const newKey = () => randomBytes(16).toString('hex');
 
 export const sameKey = (a, b) => typeof a === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
+export const holdsKey = (state, id, key) =>
+  sameKey(state.open[id]?.key, key) || Object.values(state.pending).some((p) => sameKey(p.key, key));
+
 export function clientBucket(ip) {
   if (!ip) return 'unknown';
   if (!ip.includes(':')) return ip;

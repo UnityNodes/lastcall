@@ -4,7 +4,7 @@
 // real on-chain call through chain.js. Spot lives on /spot.
 import {
   MARKETS, markets, balanceUSD, reserveUSD, freeReserveUSD, readPerps, readOrders, knownTicker, openPerp, closePerp, closePerpPart, oi, accountOI, marketOpen,
-  placeLimit, cancelOrder, setStops, addMargin, PERP, BAND,
+  placeLimit, cancelOrder, setStops, addMargin, PERP, BAND, MAX_WAITING,
   wallet, onWallet, gnowebUrl, niceError,
 } from './lib/chain.js';
 import { runLastCall, lastCallPassed } from './lib/lastcall.js';
@@ -74,11 +74,11 @@ async function loadMarkets() {
   renderBar(); renderTicket();
 }
 async function loadAccount() {
-  if (!wallet.address) { st.cash = null; st.perps = []; st.orders = []; st.acct = null; }
+  if (!wallet.address) { st.cash = null; st.perps = []; st.orders = []; st.acct = null; st.waiting = 0; }
   else {
     const addr = wallet.address;
     const [cash, pps, ords, acct] = await Promise.all([balanceUSD(addr), readPerps(addr), readOrders(addr), accountOI(st.tk, addr).catch(() => st.acct)]);
-    st.cash = cash; st.acct = acct; st.perps = pps; st.orders = ords.filter((o) => o.kind === 'market' || o.kind === 'limit');
+    st.cash = cash; st.acct = acct; st.perps = pps; st.waiting = ords.length; st.orders = ords.filter((o) => o.kind === 'market' || o.kind === 'limit');
     refunds(addr, st.orders);
   }
   renderBar(); renderPositions(); renderTicket();
@@ -395,6 +395,8 @@ function setCta(label, lock) {
   const notional = st.size * px, need = marginOf(notional, !lim) + notional * PERP.feeRate;
   if (st.cash != null && need > st.cash + 1e-9) { cta.textContent = 'Not enough tUSD for margin'; cta.disabled = true; return; }
   if (st.perps.some((p) => p.ticker === st.tk && p.isLong !== isLong())) { cta.textContent = `Close your ${isLong() ? 'short' : 'long'} in ${sym()} first`; cta.disabled = true; return; }
+  if (st.orders.some((o) => o.ticker === st.tk && o.isLong !== isLong())) { cta.textContent = `Your ${isLong() ? 'short' : 'long'} order in ${sym()} is still waiting`; cta.disabled = true; return; }
+  if (st.waiting >= MAX_WAITING) { cta.textContent = `${MAX_WAITING} orders waiting: let one fill or cancel it`; cta.disabled = true; return; }
   if (!lim) {
     const used = isLong() ? st.oi.long : st.oi.short;
     if (st.oi.cap && used + notional > st.oi.cap + 1e-6) { cta.textContent = `${isLong() ? 'Long' : 'Short'} OI cap reached`; cta.disabled = true; return; }

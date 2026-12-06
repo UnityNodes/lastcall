@@ -39,6 +39,18 @@ export const parseDollars = (text) => {
   return n > 0 ? n : null;
 };
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function closeOnDay(lastTrade, rows) {
+  const m = String(lastTrade ?? '').match(/^([a-z]{3})[a-z]* (\d{1,2}), (\d{4})/i);
+  const row = Array.isArray(rows) ? rows[0] : null;
+  if (!m || !row) return null;
+  const month = MONTHS.findIndex((name) => name.toLowerCase() === m[1].toLowerCase());
+  if (month < 0) return null;
+  const day = `${String(month + 1).padStart(2, '0')}/${m[2].padStart(2, '0')}/${m[3]}`;
+  return row.date === day ? parseDollars(row.close) : null;
+}
+
 export function regularSession(period, nasdaqStatus, nowSec) {
   if (period?.start > 0 && period?.end > period.start) return nowSec >= period.start && nowSec < period.end;
   if (nasdaqStatus) return nasdaqStatus === 'Open';
@@ -73,13 +85,20 @@ export const shouldTopUp = ({ balance, floor, now, lastTry, everySec }) =>
 
 // Anyone can create orders that look ready and always abort, so execution is
 // bounded per cycle: untried ids go first, failed ones wait longer each time.
-export const planAttempts = (ids, failures, label, now, max, random = Math.random) =>
+export const planAttempts = (ids, failures, label, now, max) =>
   ids
-    .map((id) => ({ id, seen: failures[`${label}:${id}`], order: random() }))
+    .map((id) => ({ id, seen: failures[`${label}:${id}`] }))
     .filter(({ seen }) => !(seen?.nextAt > now))
-    .sort((a, b) => (a.seen?.n ?? 0) - (b.seen?.n ?? 0) || a.order - b.order)
+    .sort((a, b) => (a.seen?.n ?? 0) - (b.seen?.n ?? 0) || Number(a.id) - Number(b.id))
     .slice(0, max)
     .map(({ id }) => id);
+
+export const batchesOf = (ids, size) => {
+  const sorted = [...ids].sort((a, b) => Number(a) - Number(b));
+  return Array.from({ length: Math.ceil(sorted.length / size) }, (_, i) => sorted.slice(i * size, (i + 1) * size));
+};
+
+export const batchGas = (n, base, perItem) => base + n * perItem;
 
 export function noteResult(failures, key, ok, now) {
   const { [key]: previous, ...rest } = failures;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadEnv, qevalString, parseRows, idsOf, nextSlot, observedAtOf, nextRegularSlot, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly } from './lib.mjs';
+import { loadEnv, qevalString, parseRows, idsOf, nextSlot, observedAtOf, nextRegularSlot, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly } from './lib.mjs';
 
 test('reads env lines and strips quotes', () => {
   assert.deepEqual(loadEnv('# c\nPOLL_SEC=45\r\nKEY="a b"\nbad line\n'), { POLL_SEC: '45', KEY: 'a b' });
@@ -59,9 +59,19 @@ test('pages the open lists', () => {
 
 test('execution is bounded and puts untried ids before failed ones', () => {
   const failures = noteResult({}, 'limit:1', false, 1000);
-  assert.deepEqual(planAttempts(['1', '2', '3'], failures, 'limit', 1000, 8, () => 0), ['2', '3']);
-  assert.deepEqual(planAttempts(['1', '2', '3'], failures, 'limit', 2000, 8, () => 0), ['2', '3', '1']);
+  assert.deepEqual(planAttempts(['1', '2', '3'], failures, 'limit', 1000, 8), ['2', '3']);
+  assert.deepEqual(planAttempts(['1', '2', '3'], failures, 'limit', 2000, 8), ['2', '3', '1']);
   assert.equal(planAttempts(Array.from({ length: 500 }, (_, i) => String(i)), {}, 'limit', 0, 8).length, 8);
+});
+
+test('untried ids go oldest first, so a burst of new orders cannot push an older one past its price', () => {
+  assert.deepEqual(planAttempts(['30', '4', '12', '100'], {}, 'order', 0, 3), ['4', '12', '30']);
+});
+
+test('ready ids are filled in batches, oldest first, with gas for each id', () => {
+  assert.deepEqual(batchesOf(['9', '2', '30', '11', '5'], 2), [['2', '5'], ['9', '11'], ['30']]);
+  assert.deepEqual(batchesOf([], 25), []);
+  assert.equal(batchGas(3, 20_000_000, 25_000_000), 95_000_000);
 });
 
 test('failed ids wait longer each time, up to an hour, and success forgets them', () => {
@@ -144,4 +154,16 @@ test('the regular slot right after an early cycle is skipped by both updaters', 
   assert.equal(nextRegularSlot(at('12:18:00') * 1000 + 300, at('12:18:00'), 60) / 1000, at('12:19:00'));
   assert.equal(nextRegularSlot(at('12:20:30') * 1000, at('12:18:00'), 60) / 1000, at('12:21:00'));
   assert.equal(nextRegularSlot(at('12:17:55') * 1000, 0, 540) / 1000, at('12:18:00'));
+});
+
+test('a closed market quotes the official close of the last session, or nothing', () => {
+  const rows = [{ date: '12/04/2026', close: '$138.81' }, { date: '12/03/2026', close: '$150.57' }];
+  assert.equal(closeOnDay('Dec 4, 2026', rows), 138.81);
+  assert.equal(closeOnDay('Dec 4, 2026 7:59 PM ET', rows), 138.81);
+  assert.equal(closeOnDay('DEC 4, 2026', rows), 138.81);
+  assert.equal(closeOnDay('December 4, 2026', rows), 138.81);
+  assert.equal(closeOnDay('Foo 4, 2026', rows), null);
+  assert.equal(closeOnDay('Dec 7, 2026 8:01 AM ET', rows), null);
+  assert.equal(closeOnDay(null, rows), null);
+  assert.equal(closeOnDay('Dec 4, 2026', []), null);
 });

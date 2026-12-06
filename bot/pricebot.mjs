@@ -17,7 +17,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { loadEnv, parseRows, idsOf, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession, soloPriceOk, spendEarly, nextSlot, nextRegularSlot, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
+import { loadEnv, parseRows, idsOf, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, regularSession, soloPriceOk, spendEarly, nextSlot, nextRegularSlot, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
 import { createGno } from './gno.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -33,7 +33,7 @@ const CFG = {
   key: ENV.GNOKEY_KEY || 'keeper',
   remote: ENV.REMOTE || 'https://rpc.onyx.testnets.gno.land:443',
   chainId: ENV.CHAINID || 'onyx-1',
-  pkgpath: ENV.PKGPATH || 'gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v7',
+  pkgpath: ENV.PKGPATH || 'gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v8',
   role: ENV.ROLE || 'keeper',
   primary: ENV.PRICE_PRIMARY || 'yahoo',
   tolerance: Number(ENV.PRICE_TOLERANCE || 0.02),
@@ -50,6 +50,9 @@ const CFG = {
   balanceFloor: Number(ENV.BALANCE_FLOOR_UGNOT || 25_000_000),
   tickers: (ENV.TICKERS || 'NVDA,AAPL,TSLA,MSFT,AMZN').split(',').map((s) => s.trim()).filter(Boolean),
   gasWanted: Number(ENV.GAS_WANTED || 40_000_000),
+  batchMax: Number(ENV.BATCH_MAX || 25),
+  batchGasBase: Number(ENV.BATCH_GAS_BASE || 20_000_000),
+  batchGasPerItem: Number(ENV.BATCH_GAS_PER_ITEM || 25_000_000),
   priceGasWanted: Number(ENV.PRICE_GAS_WANTED || 16_000_000),
   dailyEverySec: Number(ENV.DAILY_EVERY_SEC || 3600),
   candlesOut: ENV.CANDLES_OUT || join(ROOT, 'web', 'public', 'candles.json'),
@@ -71,7 +74,22 @@ async function fromNasdaq(ticker) {
   });
   if (!r.ok) throw new Error(`nasdaq ${r.status}`);
   const d = (await r.json())?.data;
-  return { price: parseDollars(d?.primaryData?.lastSalePrice), status: d?.marketStatus || null };
+  return { price: parseDollars(d?.primaryData?.lastSalePrice), status: d?.marketStatus || null, day: d?.primaryData?.lastTradeTimestamp || null };
+}
+
+const CLOSE_LOOKBACK_DAYS = 10;
+
+async function nasdaqClose(ticker, day) {
+  const from = new Date(Date.now() - CLOSE_LOOKBACK_DAYS * 86400_000).toISOString().slice(0, 10);
+  const r = await fetch(`https://api.nasdaq.com/api/quote/${ticker}/historical?assetclass=stocks&fromdate=${from}&limit=1`, {
+    headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' },
+    signal: timeout(),
+  });
+  if (!r.ok) throw new Error(`nasdaq close ${r.status}`);
+  const rows = (await r.json())?.data?.tradesTable?.rows;
+  const close = closeOnDay(day, rows);
+  if (close == null) log(`nasdaq close ${ticker}: last trade "${day}" has no matching row (latest ${rows?.[0]?.date}), using the other source`);
+  return close;
 }
 
 const YAHOO_HOSTS = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
@@ -129,12 +147,33 @@ const EXEC_BUDGET_MS = 30_000;
 const EXEC_MAX = 8;
 let failures = {};
 
-async function execute(label, count, list, pick, func) {
+async function fillInBatches(label, ids, func, deadline) {
+  const left = [];
+  for (const chunk of batchesOf(ids, CFG.batchMax)) {
+    if (Date.now() >= deadline) { left.push(...chunk); continue; }
+    try {
+      await maketx(func, [chunk.join(';')], batchGas(chunk.length, CFG.batchGasBase, CFG.batchGasPerItem));
+      log(`${label} batch ${chunk.join(',')} executed`);
+    } catch (e) {
+      log(`${label} batch ${chunk.join(',')} failed: ${e.message}`);
+      left.push(...chunk);
+    }
+  }
+  return left;
+}
+
+async function execute(label, count, list, pick, func, batchFunc) {
   let ids;
   try { ids = pick(await readAll(count, list)); }
   catch (e) { log(`${label} read failed: ${e.message.slice(0, 160)}`); return; }
   failures = dropGone(failures, label, ids);
   const deadline = Date.now() + EXEC_BUDGET_MS;
+  if (batchFunc && ids.length) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const resting = ids.filter((id) => failures[`${label}:${id}`]?.nextAt > nowSec);
+    const left = await fillInBatches(label, ids.filter((id) => !resting.includes(id)), batchFunc, deadline);
+    ids = [...left, ...resting];
+  }
   for (const id of planAttempts(ids, failures, label, Math.floor(Date.now() / 1000), EXEC_MAX)) {
     if (Date.now() >= deadline) break;
     let ok = false;
@@ -189,6 +228,10 @@ async function fetchTicker(ticker, prev, wantDaily) {
   try { second = await fromNasdaq(ticker); }
   catch (e) { log(`nasdaq ${ticker} failed: ${e.message}`); }
   const open = regularSession(period, second.status, Math.floor(Date.now() / 1000));
+  if (open === false && second.price != null) {
+    try { second = { ...second, price: await nasdaqClose(ticker, second.day) }; }
+    catch (e) { log(`nasdaq close ${ticker} failed: ${e.message}`); second = { ...second, price: null }; }
+  }
   const [first, check] = CFG.primary === 'nasdaq' ? [second.price, price] : [price, second.price];
   let checked = checkedPrice(first, check, open === false ? CFG.closedTolerance : CFG.tolerance);
   if (checked == null && price > 0 && second.price > 0) log(`${ticker}: yahoo $${price} and nasdaq $${second.price} disagree, skipping`);
@@ -240,8 +283,8 @@ async function waitForDeskPrice(ticker, since) {
 }
 
 async function act() {
-  await execute('order', 'OrderCount()', 'ReadyOrders', idsOf, 'FillOrder');
-  await execute('close', 'OpenPerpCount()', 'ReadyCloses', idsOf, 'FillClose');
+  await execute('order', 'OrderCount()', 'ReadyOrders', idsOf, 'FillOrder', 'FillOrders');
+  await execute('close', 'OpenPerpCount()', 'ReadyCloses', idsOf, 'FillClose', 'FillCloses');
   await execute('stop', 'OpenPerpCount()', 'ReadyStops', idsOf, 'TriggerStop');
   await execute('liquidation', 'OpenPerpCount()', 'AllLiquidatable', idsOf, 'Liquidate');
   await execute('delever', 'OpenPerpCount()', 'Overleveraged', idsOf, 'Delever');

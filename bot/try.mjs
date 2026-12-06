@@ -8,7 +8,7 @@ import http from 'node:http';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { createGno } from './gno.mjs';
 import { qevalString, qevalInt, parseRows, parseUgnot, shouldTopUp } from './lib.mjs';
-import { parseOpen, parseClose, clientBucket, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle } from './trylib.mjs';
+import { parseOpen, parseClose, clientBucket, holdsKey, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle } from './trylib.mjs';
 
 const E = process.env;
 const need = (name) => { if (!E[name]) throw new Error(`${name} is not set`); return E[name]; };
@@ -182,6 +182,7 @@ function requestClose({ id, key }, bucket) {
   const mine = () => {
     if (!sameKey(state.open[id]?.key, key)) throw new Refusal(404, 'that position is already closing, closed or not yours');
   };
+  if (!holdsKey(state, id, key)) throw new Refusal(404, 'that position is already closing, closed or not yours');
   return admitted(bucket, 6, async () => {
     const attempt = takeSlot(attempts, bucket, now(), CFG.attemptRules);
     attempts = attempt.usage;

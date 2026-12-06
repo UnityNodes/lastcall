@@ -62,13 +62,17 @@ func TestOneAccountCannotHoldBothSides(cur realm, t *testing.T) {
 	usdLedger.Mint(deskAddr, 100000_000000)
 	quote("NVDA", 100_000000)
 	u := trader(t, "v6-pair", 1000_000000)
-	limit := placePerp(u, "limit", "NVDA", false, 1_000000, 50_000000, 100_000000, 100_000000, maxLevOf("NVDA"))
+	limit := placePerp(u, "limit", "NVDA", false, 1_000000, 50_000000, 120_000000, 120_000000, maxLevOf("NVDA"))
+	uassert.PanicsContains(t, cur, "order waiting on the other side", func() { openMarket(u, "NVDA", true, 1_000000, 50_000000) })
+	testing.SetRealm(testing.NewUserRealm(u))
+	CancelOrder(cross(cur), limit)
 	pos := openFilled(u, "NVDA", true, 1_000000, 50_000000, 100_000000)
 	uassert.PanicsContains(t, cur, "other side", func() { openMarket(u, "NVDA", false, 1_000000, 50_000000) })
-	uassert.PanicsContains(t, cur, "other side", func() { fillOrder(limit) })
-	uassert.Equal(t, "", ReadyOrders(0, 10))
+	uassert.PanicsContains(t, cur, "holds the other side", func() {
+		placePerp(u, "limit", "NVDA", false, 1_000000, 50_000000, 120_000000, 120_000000, maxLevOf("NVDA"))
+	})
 	closeFilled(u, pos, 100_000000)
-	uassert.True(t, fillOrder(limit) > 0)
+	uassert.True(t, openFilled(u, "NVDA", false, 1_000000, 50_000000, 100_000000) > 0)
 }
 
 func TestFillOrderOnOnePriceDoesNotChangeEntries(cur realm, t *testing.T) {
