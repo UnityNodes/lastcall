@@ -33,7 +33,7 @@ const CFG = {
   key: ENV.GNOKEY_KEY || 'keeper',
   remote: ENV.REMOTE || 'https://rpc.onyx.testnets.gno.land:443',
   chainId: ENV.CHAINID || 'onyx-1',
-  pkgpath: ENV.PKGPATH || 'gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v6',
+  pkgpath: ENV.PKGPATH || 'gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v7',
   role: ENV.ROLE || 'keeper',
   primary: ENV.PRICE_PRIMARY || 'yahoo',
   tolerance: Number(ENV.PRICE_TOLERANCE || 0.02),

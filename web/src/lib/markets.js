@@ -13,6 +13,7 @@ export const SPOT_FEE = 0.003;
 
 const REFUND_REASONS = [
   [/^expired/, "it expired before a price came"],
+  [/^missed the next price/, "it was not filled on the next price, so it was returned in full"],
   [/^price moved/, `the next price moved more than ${BAND * 100}% against it`],
   [/^reserve/, "the desk reserve could not cover it"],
   [/open-interest/, "that side of the market is at its open-interest cap"],

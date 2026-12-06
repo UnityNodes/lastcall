@@ -15,6 +15,7 @@ test('knownTicker replaces markup or an unknown ticker with the first market', (
 test('refundReason explains each realm refund in words', () => {
   assert.match(refundReason('refunded:price moved'), /moved more than 2%/);
   assert.match(refundReason('refunded:expired'), /expired/);
+  assert.match(refundReason('refunded:missed the next price'), /next price/);
   assert.match(refundReason('refunded:skew impact moves the fill past the limit'), /skew impact/);
   assert.match(refundReason('refunded:open-interest cap'), /open-interest cap/);
   assert.equal(refundReason('refunded:something new'), 'something new');

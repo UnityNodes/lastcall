@@ -49,7 +49,7 @@ function renderActions() {
     rows.push(['Shares burned', num(me.shares * frac / 1e6, 4)]);
   }
   $('#erows').innerHTML = rows.map(([k, v]) => `<div class="erow"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')
-    + (st.tab === 'withdraw' && short ? `<p class="enote">Trader wins have taken part of the free reserve, so it covers ${Math.round((me.pay / me.value) * 100)}% of the pool right now. Every depositor who leaves now gets that same share; what you leave behind stays with the depositors who wait, and comes back as the reserve refills.</p>` : '');
+    + (st.tab === 'withdraw' && short ? `<p class="enote">Open trader profit and the spot shares people hold are paid from the reserve first, and what is left covers ${Math.round((me.pay / me.value) * 100)}% of the pool right now. Every depositor who leaves now gets that same share; what you leave behind stays with the depositors who wait, and comes back as the reserve refills.</p>` : '');
 
   // CTA
   const cta = $('#eCta');

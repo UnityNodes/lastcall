@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deskEvents, describe } from './history.js';
 
-const DESK = 'gno.land/r/x/lastcall/v6';
+const DESK = 'gno.land/r/x/lastcall/v7';
 const ME = 'g1me';
 const ev = (type, pkg, attrs) => ({ type, pkg_path: pkg, attrs: Object.entries(attrs).map(([key, value]) => ({ key, value })) });
 
@@ -49,4 +49,11 @@ test('a cut that closed the whole position reads as paid out', () => {
 test('an open shows the fee it paid', () => {
   const open = { type: 'PerpOpen', id: '5', ticker: 'NVDA', side: 'S', size: '500000', price: '180000000', margin: '45000000', fee: '90000' };
   assert.deepEqual(describe(open), { action: 'Open short NVDA #5', detail: '0.5 @ $180.00 · margin $45.00 · fee $0.09', usd: -45.09 });
+});
+
+test('a close request that lapsed says why', () => {
+  const ev = { type: 'CloseExpire', id: '4', ticker: 'TSLA', side: 'L' };
+  assert.deepEqual(describe(ev), { action: 'Close request expired #4', detail: 'TSLA long', usd: null });
+  assert.deepEqual(describe({ ...ev, reason: 'missed the next price' }), { action: 'Close request lapsed #4', detail: 'TSLA long · not filled on the next price, ask again', usd: null });
+  assert.equal(describe({ ...ev, reason: 'cut' }).action, 'Close request dropped #4');
 });
