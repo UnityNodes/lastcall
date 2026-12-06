@@ -10,6 +10,7 @@ import (
 
 func TestOnlyAdminChangesRolesAndRisk(cur realm, t *testing.T) {
 	reset()
+	quote("NVDA", 100_000000)
 	saved := admin
 	admin = testutils.TestAddress("admin")
 	k := testutils.TestAddress("new-keeper")

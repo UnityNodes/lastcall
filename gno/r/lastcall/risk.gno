@@ -15,6 +15,8 @@ const (
 	closedMaxLeverage = 2
 	skewImpactMaxBps  = 100            // max +/-1.00% skew price impact on entry
 	skewScaleK        = 500_000_000000 // $500,000: net skew at which impact reaches the max
+	acctOIDivisor     = 5
+	deleverPasses     = 3
 )
 
 var (
@@ -22,6 +24,7 @@ var (
 	oiShort  = map[string]int64{} // open short notional per ticker
 	oiCapOv  = map[string]int64{} // per-ticker per-side cap override; 0 => default
 	maxLevOv = map[string]int64{} // per-ticker max leverage override; 0 => global maxLeverage
+	acctOI   = map[string]int64{}
 )
 
 func oiCap(ticker string) int64 {
@@ -42,9 +45,9 @@ func openLevOf(ticker string) int64 {
 
 // maxLevOf is the ceiling a new position gets right now. While the stock market
 // is closed the quote cannot move, but the next open can gap, so new exposure is
-// held to closedMaxLeverage until then.
+// held to closedMaxLeverage until a price observed after the open.
 func maxLevOf(ticker string) int64 {
-	if l := openLevOf(ticker); marketOpen || l <= closedMaxLeverage {
+	if l := openLevOf(ticker); l <= closedMaxLeverage || (marketOpen && pricedAfter(ticker, openedAt)) {
 		return l
 	}
 	return closedMaxLeverage
@@ -57,7 +60,24 @@ func sideOI(ticker string, isLong bool) int64 {
 	return oiShort[ticker]
 }
 
-func addOI(ticker string, isLong bool, notional int64) {
+func acctKey(owner address, ticker string, isLong bool) string {
+	return owner.String() + "/" + ticker + "/" + sideOf(isLong)
+}
+
+func acctCap(ticker string) int64 { return oiCap(ticker) / acctOIDivisor }
+
+func overAcctCap(owner address, ticker string, isLong bool, notional int64) bool {
+	return acctOI[acctKey(owner, ticker, isLong)]+notional > acctCap(ticker)
+}
+
+// AccountOIOf returns one account's open interest in a market and the cap each
+// side has: long,short,cap at 6 dp.
+func AccountOIOf(owner address, ticker string) string {
+	return ufmt.Sprintf("%d,%d,%d", acctOI[acctKey(owner, ticker, true)], acctOI[acctKey(owner, ticker, false)], acctCap(ticker))
+}
+
+func addOI(owner address, ticker string, isLong bool, notional int64) {
+	acctOI[acctKey(owner, ticker, isLong)] += notional
 	if isLong {
 		oiLong[ticker] += notional
 	} else {
@@ -65,7 +85,11 @@ func addOI(ticker string, isLong bool, notional int64) {
 	}
 }
 
-func subOI(ticker string, isLong bool, notional int64) {
+func subOI(owner address, ticker string, isLong bool, notional int64) {
+	k := acctKey(owner, ticker, isLong)
+	if acctOI[k] -= notional; acctOI[k] <= 0 {
+		delete(acctOI, k)
+	}
 	if isLong {
 		oiLong[ticker] -= notional
 		if oiLong[ticker] < 0 {

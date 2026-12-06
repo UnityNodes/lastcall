@@ -3,7 +3,8 @@ package lastcall
 import "testing"
 
 func TestOICapsAndLeverage(t *testing.T) {
-	// defaults
+	reset()
+	quote("NVDA", 100_000000)
 	if oiCap("NVDA") != defaultOICap {
 		t.Fatalf("default cap: got %d want %d", oiCap("NVDA"), defaultOICap)
 	}
@@ -23,18 +24,22 @@ func TestOICapsAndLeverage(t *testing.T) {
 
 	// long/short OI accounting, tracked separately, floored at 0
 	oiLong["TSLA"], oiShort["TSLA"] = 0, 0
-	addOI("TSLA", true, 50_000000)
-	addOI("TSLA", false, 20_000000)
+	addOI(admin, "TSLA", true, 50_000000)
+	addOI(admin, "TSLA", false, 20_000000)
 	if sideOI("TSLA", true) != 50_000000 || sideOI("TSLA", false) != 20_000000 {
 		t.Fatalf("OI accounting: L=%d S=%d", sideOI("TSLA", true), sideOI("TSLA", false))
 	}
-	subOI("TSLA", true, 70_000000) // over-subtract clamps to 0, never negative
+	subOI(admin, "TSLA", true, 70_000000) // over-subtract clamps to 0, never negative
 	if oiLong["TSLA"] != 0 {
 		t.Fatalf("OI floor: got %d want 0", oiLong["TSLA"])
 	}
 
 	// OIOf wire format: oiLong,oiShort,cap,maxLev
 	oiLong["AAPL"], oiShort["AAPL"] = 10, 20
+	if got := OIOf("AAPL"); got != "10,20,250000000000,2" {
+		t.Fatalf("OIOf before any price: got %q", got)
+	}
+	quote("AAPL", 100_000000)
 	if got := OIOf("AAPL"); got != "10,20,250000000000,10" {
 		t.Fatalf("OIOf: got %q", got)
 	}

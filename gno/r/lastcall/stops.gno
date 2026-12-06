@@ -53,7 +53,7 @@ func SetStops(cur realm, id uint64, stopLoss, takeProfit int64) {
 }
 
 func stopFillable(p *perp) bool {
-	if (p.stopLoss == 0 && p.takeProfit == 0) || !pricedAfter(p.ticker, p.stopsAt) || !IsFresh(p.ticker) {
+	if (p.stopLoss == 0 && p.takeProfit == 0) || !pricedAfterRequest(p.ticker, p.stopsAt) || !IsFresh(p.ticker) {
 		return false
 	}
 	mark, _ := GetPrice(p.ticker)
@@ -89,7 +89,7 @@ func TriggerStop(cur realm, id uint64) {
 	if p.stopLoss == 0 && p.takeProfit == 0 {
 		panic("desk: no stop set")
 	}
-	if !pricedAfter(p.ticker, p.stopsAt) {
+	if !pricedAfterRequest(p.ticker, p.stopsAt) {
 		panic("desk: the stop waits for a price after it was set")
 	}
 	mark := freshPrice(p.ticker)
@@ -98,7 +98,7 @@ func TriggerStop(cur realm, id uint64) {
 	}
 	// Anyone can call this, so it must not close a winner for less than it is
 	// owed: the position waits until the reserve can pay it in full.
-	if payout, _, _, _ := sliceSettle(p, p.size, mark, time.Now().Unix()); payout > freeReserve()+p.margin {
+	if !payable(p, p.size, mark) {
 		panic("desk: the reserve cannot pay this stop in full right now")
 	}
 	settlePerp(p, mark, "stop")

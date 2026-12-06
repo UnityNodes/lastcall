@@ -20,13 +20,13 @@ func reset() {
 		usdLedger.Burn(deskAddr, held)
 	}
 	spotCost = map[costKey]int64{}
-	oiLong, oiShort = map[string]int64{}, map[string]int64{}
+	oiLong, oiShort, acctOI = map[string]int64{}, map[string]int64{}, map[string]int64{}
 	prices = map[string]Price{}
 	submitted = map[string]map[address]Price{}
 	openVotes = map[address]bool{}
 	updaters, quorum = []address{admin}, 1
 	nextOrderID, nextPerpID = 0, 0
-	marketOpen, openedAt = true, 0
+	marketOpen, openedAt, closedAt = true, 0, 0
 }
 
 func quote(ticker string, value int64) {
@@ -34,7 +34,7 @@ func quote(ticker string, value int64) {
 }
 
 func next(ticker string, value int64) {
-	testing.SkipHeights(1)
+	testing.SkipHeights(requestLag/5 + 1)
 	quote(ticker, value)
 }
 

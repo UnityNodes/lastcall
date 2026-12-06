@@ -37,21 +37,28 @@ func overLeveraged(p *perp, mark int64) bool {
 }
 
 // Delever cuts a position held above closedMaxLeverage while the market is
-// closed, at the desk price, to the size its margin carries at that leverage.
-// Permissionless.
+// closed, on a desk price observed after the close, to the size its margin
+// carries at that leverage. Permissionless.
 func Delever(cur realm, id uint64) {
 	if marketOpen {
 		panic("desk: the market is open")
 	}
 	p := mustPerp(id)
+	if !pricedAfter(p.ticker, closedAt) {
+		panic("desk: the cut waits for a price observed after the close")
+	}
 	mark := freshPrice(p.ticker)
 	if !overLeveraged(p, mark) {
 		panic("desk: within the closed-market leverage")
 	}
-	if payout, _, _, _ := sliceSettle(p, p.size, mark, time.Now().Unix()); payout > freeReserve()+p.margin {
+	if !payable(p, p.size, mark) {
 		panic("desk: the reserve cannot pay this cut in full right now")
 	}
-	if cut := deleverSize(p, mark, time.Now().Unix()); cut < p.size {
+	for i := 0; i < deleverPasses; i++ {
+		cut := deleverSize(p, mark, time.Now().Unix())
+		if cut >= p.size {
+			break
+		}
 		cutToMargin(p, cut, mark)
 		if !overLeveraged(p, mark) {
 			return
@@ -87,7 +94,7 @@ func cutToMargin(p *perp, sz, mark int64) {
 	}
 	lock(payout)
 	accrueFee(collectedFee(p, sz, mark, marginSlice, fee+hold))
-	subOI(p.ticker, p.isLong, notionalMicroUSD(p.entry, sz))
+	subOI(p.owner, p.ticker, p.isLong, notionalMicroUSD(p.entry, sz))
 	emitPerpClose(p, "delever", sz, mark, payout)
 	p.size -= sz
 	p.margin = p.margin - marginSlice + payout
@@ -102,7 +109,7 @@ func Overleveraged(offset, count int) string {
 	}
 	eachPage(perps, offset, count, func(item any) {
 		p := item.(*perp)
-		if !IsFresh(p.ticker) {
+		if !IsFresh(p.ticker) || !pricedAfter(p.ticker, closedAt) {
 			return
 		}
 		if mark, _ := GetPrice(p.ticker); overLeveraged(p, mark) {

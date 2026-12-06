@@ -127,6 +127,9 @@ func placePerp(owner address, kind, ticker string, isLong bool, size, margin, li
 	if kind == "market" && sideOI(ticker, isLong)+notional > oiCap(ticker) {
 		panic("desk: open-interest cap reached for this side")
 	}
+	if kind == "market" && overAcctCap(owner, ticker, isLong, notional) {
+		panic("desk: this account's open-interest cap is reached for this side")
+	}
 	fee := mulDiv(notional, perpFeeBps, bpsDenom)
 	pull(owner, margin+fee)
 	lock(margin + fee)
@@ -179,7 +182,7 @@ func CancelOrder(cur realm, id uint64) {
 	if o.kind != "limit" {
 		panic("desk: this order fills or is refunded on the next price")
 	}
-	if fillable(o) {
+	if fillable(o) || pendingReach(o) {
 		panic("desk: this order fills at the current price, it cannot be cancelled now")
 	}
 	refund(o, "cancel")
@@ -199,7 +202,7 @@ func fillOrder(id uint64) uint64 {
 		refund(o, "expired")
 		return 0
 	}
-	if !pricedAfter(o.ticker, o.placedAt) {
+	if !pricedAfterRequest(o.ticker, o.placedAt) {
 		panic("desk: the order waits for the next price")
 	}
 	mark := freshPrice(o.ticker)
@@ -212,6 +215,15 @@ func fillOrder(id uint64) uint64 {
 		return 0
 	}
 	return fillPerp(o, mark)
+}
+
+func pendingReach(o *order) bool {
+	for _, v := range pendingQuotes(o.ticker, o.placedAt+requestLag) {
+		if limitReady(o, v) {
+			return true
+		}
+	}
+	return false
 }
 
 func limitReady(o *order, mark int64) bool {
@@ -246,12 +258,14 @@ func quotePerp(o *order, mark int64) (perpFill, string) {
 		return f, "size below minimum"
 	case sideOI(o.ticker, o.isLong)+f.notional > oiCap(o.ticker):
 		return f, "open-interest cap"
+	case overAcctCap(o.owner, o.ticker, o.isLong, f.notional):
+		return f, "account open-interest cap"
 	}
 	return f, ""
 }
 
 func fillable(o *order) bool {
-	if !pricedAfter(o.ticker, o.placedAt) || !IsFresh(o.ticker) || waitsForOpen(o) {
+	if !pricedAfterRequest(o.ticker, o.placedAt) || !IsFresh(o.ticker) || waitsForOpen(o) {
 		return false
 	}
 	mark, _ := GetPrice(o.ticker)
@@ -398,7 +412,7 @@ func ReadyOrders(offset, count int) string {
 	eachPage(orders, offset, count, func(item any) {
 		o := item.(*order)
 		expired := o.kind != "limit" && now-o.placedAt > orderTTL
-		ready := pricedAfter(o.ticker, o.placedAt) && IsFresh(o.ticker)
+		ready := pricedAfterRequest(o.ticker, o.placedAt) && IsFresh(o.ticker)
 		if o.kind == "limit" {
 			ready = fillable(o)
 		}

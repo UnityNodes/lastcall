@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gno.land/p/nt/uassert/v0"
+	"gno.land/p/nt/ufmt/v0"
 )
 
 const daySkip = feeStreamSec/5 + 1
@@ -61,14 +62,20 @@ func TestProfitComesOnlyFromFreeReserve(cur realm, t *testing.T) {
 	order := PlaceLimit(cross(cur), "NVDA", true, 10_000000, 150_000000, 90_000000)
 	testing.SetRealm(testing.NewUserRealm(winner))
 	pos := openFilled(winner, "NVDA", true, 10_000000, 100_000000, 100_000000)
-	closeFilled(winner, pos, 200_000000)
-	if got := BalanceUSD(winner); got != 101_000000 {
-		t.Fatalf("winner should get margin plus the free reserve, got %d", got)
-	}
+	requestClose(winner, pos, 0)
+	next("NVDA", 200_000000)
+	uassert.AbortsContains(t, cur, "in full", func() { FillClose(cross(cur), pos) })
+	uassert.Equal(t, "", ReadyCloses(0, 10))
 	testing.SetRealm(testing.NewUserRealm(other))
 	CancelOrder(cross(cur), order)
 	if got := BalanceUSD(other); got != 200_000000 {
 		t.Fatalf("escrow was spent: %d", got)
+	}
+	usdLedger.Mint(deskAddr, 1000_000000)
+	uassert.Equal(t, ufmt.Sprintf("%d", pos), ReadyCloses(0, 10))
+	FillClose(cross(cur), pos)
+	if got := BalanceUSD(winner); got < 1000_000000 {
+		t.Fatalf("winner should be paid in full once the reserve can, got %d", got)
 	}
 }
 
@@ -92,6 +99,8 @@ func TestSpotSellCannotSpendMargin(cur realm, t *testing.T) {
 func TestShortLimitPaysFeeOnWhatFilled(cur realm, t *testing.T) {
 	reset()
 	quote("NVDA", 100_000000)
+	oiCapOv["NVDA"] = acctOIDivisor * 300000_000000
+	defer delete(oiCapOv, "NVDA")
 	lp := trader(t, "evade-lp", 100_000000)
 	u := trader(t, "evade", 30000_000000)
 	testing.SetRealm(testing.NewUserRealm(lp))

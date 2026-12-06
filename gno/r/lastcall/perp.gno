@@ -119,6 +119,9 @@ func openPositionCore(owner address, ticker string, isLong bool, size, margin, p
 	if sideOI(ticker, isLong)+notional > oiCap(ticker) {
 		panic("desk: open-interest cap reached for this side")
 	}
+	if overAcctCap(owner, ticker, isLong, notional) {
+		panic("desk: this account's open-interest cap is reached for this side")
+	}
 	// skew-priced entry on the pre-trade open interest.
 	entry := skewEntry(price, skewImpactBps(ticker, isLong, notional), isLong)
 	accrueFee(fee) // open fee -> liquidity pool yield
@@ -134,7 +137,7 @@ func openPositionCore(owner address, ticker string, isLong bool, size, margin, p
 	emitPerpOpen(p)
 	// OI is tracked at entry-notional (same basis subOI uses on close) so skew
 	// impact doesn't silently drift the open-interest sum across many trades.
-	addOI(ticker, isLong, notionalMicroUSD(entry, size))
+	addOI(owner, ticker, isLong, notionalMicroUSD(entry, size))
 	return id
 }
 
@@ -193,11 +196,14 @@ func fillClose(id uint64) {
 		emitPerp("CloseExpire", p)
 		return
 	}
-	if !pricedAfter(p.ticker, p.closeAt) {
+	if !pricedAfterRequest(p.ticker, p.closeAt) {
 		panic("desk: the close waits for the next price")
 	}
 	mark := freshPrice(p.ticker)
 	size := closingSize(p)
+	if !payable(p, size, mark) {
+		panic("desk: the reserve cannot pay this close in full right now")
+	}
 	p.closeSize, p.closeAt = 0, 0
 	if size == p.size {
 		settlePerp(p, mark, "close")
@@ -287,7 +293,7 @@ func closePortion(p *perp, sz int64, mark int64, kind string) {
 		}
 	}
 	accrueFee(collectedFee(p, sz, mark, marginSlice, fee+hold)) // only what the margin covered
-	subOI(p.ticker, p.isLong, notionalMicroUSD(p.entry, sz))
+	subOI(p.owner, p.ticker, p.isLong, notionalMicroUSD(p.entry, sz))
 	emitPerpClose(p, kind, sz, mark, payout)
 	if sz == p.size {
 		dropItem(perps, ownerPerps, p.owner, p.id)
@@ -299,6 +305,11 @@ func closePortion(p *perp, sz int64, mark int64, kind string) {
 
 // settlePerp fully closes and removes the position.
 func settlePerp(p *perp, mark int64, kind string) { closePortion(p, p.size, mark, kind) }
+
+func payable(p *perp, sz, mark int64) bool {
+	payout, _, _, marginSlice := sliceSettle(p, sz, mark, time.Now().Unix())
+	return payout <= freeReserve()+marginSlice
+}
 
 // --- reads for the UI ---
 
@@ -343,7 +354,14 @@ func ReadyCloses(offset, count int) string {
 		if p.closeAt == 0 {
 			return
 		}
-		if now-p.closeAt > orderTTL || (pricedAfter(p.ticker, p.closeAt) && IsFresh(p.ticker)) {
+		if now-p.closeAt > orderTTL {
+			out = joinRow(out, ufmt.Sprintf("%d", p.id))
+			return
+		}
+		if !pricedAfterRequest(p.ticker, p.closeAt) || !IsFresh(p.ticker) {
+			return
+		}
+		if mark, _ := GetPrice(p.ticker); payable(p, closingSize(p), mark) {
 			out = joinRow(out, ufmt.Sprintf("%d", p.id))
 		}
 	})

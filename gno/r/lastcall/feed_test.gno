@@ -77,6 +77,7 @@ func TestQuotesTooFarApartDoNotCombine(cur realm, t *testing.T) {
 
 func TestMarketOpensOnlyOnAQuorum(cur realm, t *testing.T) {
 	reset()
+	marketOpen = false
 	a, b, c := threeKeepers()
 	testing.SetRealm(testing.NewUserRealm(a))
 	SetMarketOpen(cross(cur), true)
