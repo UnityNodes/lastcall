@@ -15,6 +15,8 @@ export const idsOf = (rows) => rows.map((r) => r[0]).filter(Boolean);
 
 export const nextSlot = (nowMs, everySec) => (Math.floor(nowMs / 1000 / everySec) + 1) * everySec * 1000;
 
+export const nextRegularSlot = (nowMs, lastStartedSec, everySec) => nextSlot(Math.max(nowMs, (lastStartedSec + everySec / 2) * 1000), everySec);
+
 export const observedAtOf = (raw) => Number([...(raw || '').matchAll(/\((\d+) int64\)/g)][1]?.[1] ?? 0);
 
 export const qevalInt = (raw) => Number((raw || '').match(/\((\d+) int(?:64)?\)/)?.[1] ?? 0);

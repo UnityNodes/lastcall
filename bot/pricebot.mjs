@@ -17,7 +17,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { loadEnv, parseRows, idsOf, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession, soloPriceOk, spendEarly, nextSlot, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
+import { loadEnv, parseRows, idsOf, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession, soloPriceOk, spendEarly, nextSlot, nextRegularSlot, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
 import { createGno } from './gno.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -303,8 +303,8 @@ async function requested() {
 
 let earlyAt = [];
 
-async function waitForCycle(every) {
-  const due = nextSlot(Date.now(), every);
+async function waitForCycle(every, lastStarted) {
+  const due = nextRegularSlot(Date.now(), lastStarted, every);
   while (Date.now() < due) {
     const step = every > CFG.demandSec ? Math.min(nextSlot(Date.now(), CFG.demandSec), due) : due;
     await sleep(step - Date.now());
@@ -319,11 +319,13 @@ async function waitForCycle(every) {
 }
 
 log(`${CFG.role} starting · ${CFG.primary} checked against ${CFG.primary === 'nasdaq' ? 'yahoo' : 'nasdaq'} · every ${CFG.pollSec}s open, ${CFG.pollClosedSec}s closed, ${CFG.demandSec}s on a new request · ${CFG.tickers.join(',')} · ${CFG.pkgpath}`);
+let lastStarted = 0;
 for (;;) {
   const every = marketOpen ? CFG.pollSec : CFG.pollClosedSec;
-  const why = ENV.ONCE === '1' ? null : await waitForCycle(every);
+  const why = ENV.ONCE === '1' ? null : await waitForCycle(every, lastStarted);
   if (why) log(`quoting early for ${why}`);
   const started = Math.floor(Date.now() / 1000);
+  lastStarted = started;
   await cycle(started).catch((e) => log('cycle error', e.message));
   if (ENV.ONCE === '1') break;
 }

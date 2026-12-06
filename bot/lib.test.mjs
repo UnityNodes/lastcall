@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadEnv, qevalString, parseRows, idsOf, nextSlot, observedAtOf, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly } from './lib.mjs';
+import { loadEnv, qevalString, parseRows, idsOf, nextSlot, observedAtOf, nextRegularSlot, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly } from './lib.mjs';
 
 test('reads env lines and strips quotes', () => {
   assert.deepEqual(loadEnv('# c\nPOLL_SEC=45\r\nKEY="a b"\nbad line\n'), { POLL_SEC: '45', KEY: 'a b' });
@@ -133,4 +133,15 @@ test('spendEarly allows a few early quotes an hour and forgets old ones', () => 
   for (let i = 0; i < 3; i++) times = spendEarly(times, 100 + i, 3).times;
   assert.equal(spendEarly(times, 200, 3).ok, false);
   assert.equal(spendEarly(times, 100 + 3600, 3).ok, true);
+});
+
+test('the regular slot right after an early cycle is skipped by both updaters', () => {
+  const at = (hms) => Date.UTC(2026, 11, 6, ...hms.split(':').map(Number)) / 1000;
+  const early = at('12:17:42');
+  assert.equal(nextRegularSlot(at('12:17:55') * 1000, early, 540) / 1000, at('12:27:00'));
+  assert.equal(nextRegularSlot(at('12:18:05') * 1000, early, 540) / 1000, at('12:27:00'));
+  assert.equal(nextRegularSlot(at('12:17:55') * 1000, early, 60) / 1000, at('12:19:00'));
+  assert.equal(nextRegularSlot(at('12:18:00') * 1000 + 300, at('12:18:00'), 60) / 1000, at('12:19:00'));
+  assert.equal(nextRegularSlot(at('12:20:30') * 1000, at('12:18:00'), 60) / 1000, at('12:21:00'));
+  assert.equal(nextRegularSlot(at('12:17:55') * 1000, 0, 540) / 1000, at('12:18:00'));
 });
