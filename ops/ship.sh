@@ -33,10 +33,16 @@ sudo systemctl daemon-reload
 sudo systemctl enable "${UNITS[@]}" >/dev/null
 sudo systemctl restart "${UNITS[@]}"
 
+BACKUP="/etc/caddy/lastcall.caddy.bak-$(date +%s)"
+[ -f /etc/caddy/lastcall.caddy ] && sudo cp /etc/caddy/lastcall.caddy "$BACKUP"
 sudo install -m 0644 "$ROOT/ops/lastcall.caddy" /etc/caddy/lastcall.caddy
 if ! grep -q '^import /etc/caddy/lastcall.caddy$' /etc/caddy/Caddyfile; then
   sudo cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.bak-lastcall-$(date +%s)"
   echo 'import /etc/caddy/lastcall.caddy' | sudo tee -a /etc/caddy/Caddyfile >/dev/null
 fi
-sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+if ! sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null; then
+  [ -f "$BACKUP" ] && sudo cp "$BACKUP" /etc/caddy/lastcall.caddy
+  echo "Caddy rejected ops/lastcall.caddy; the previous site file is back in place" >&2
+  exit 1
+fi
 sudo systemctl reload caddy
