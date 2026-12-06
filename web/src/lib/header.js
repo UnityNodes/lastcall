@@ -6,12 +6,12 @@ import { initFavicon } from './favicon.js';
 import { mountSwitch } from './theme.js';
 
 const LOGO = '<img src="/logo-128.png" alt="" width="26" height="26" style="object-fit:contain">';
-const NAV = [['trade.html', 'Spot'], ['perp.html', 'Perps'], ['earn.html', 'Earn'], ['portfolio.html', 'Portfolio'], ['faucet.html', 'Faucet'], ['docs.html', 'Docs']];
+const NAV = [['/spot', 'Spot'], ['/perps', 'Perps'], ['/earn', 'Earn'], ['/portfolio', 'Portfolio'], ['/faucet', 'Faucet'], ['/docs', 'Docs']];
 
 export function mountHeader(active) {
   const el = document.getElementById('top');
   el.className = 'top';
-  el.innerHTML = `<a class="logo" href="index.html">${LOGO}LastCall</a>
+  el.innerHTML = `<a class="logo" href="/">${LOGO}LastCall</a>
     <nav class="main">${NAV.map(([h, t]) => `<a href="${h}" class="${t === active ? 'on' : ''}">${t}</a>`).join('')}</nav>
     <span class="sp"></span><span id="dnslot" style="display:inline-flex"></span>
     <span class="netsw" id="netsw"><button class="on" disabled>Onyx<small>testnet</small></button></span>

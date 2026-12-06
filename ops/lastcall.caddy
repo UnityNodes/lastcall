@@ -33,9 +33,35 @@ lastcall.unitynodes.com {
 		root * /var/www/lastcall
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
-		@pages path / /*.html
+		@pages not path /assets/*
 		header @pages Cache-Control "no-cache"
-		try_files {path} {path}.html
+		route {
+			@spotMarket {
+				path /trade.html /spot.html
+				expression `{query.m}.matches("^[A-Za-z]{1,6}$")`
+			}
+			redir @spotMarket /spot/{query.m} 301
+			@perpsMarket {
+				path /perp.html /perps.html
+				expression `{query.m}.matches("^[A-Za-z]{1,6}$")`
+			}
+			redir @perpsMarket /perps/{query.m} 301
+			redir /trade.html /spot 301
+			redir /spot.html /spot 301
+			redir /perp.html /perps 301
+			redir /perps.html /perps 301
+			redir /index.html / 301
+			@page path_regexp page ^/(earn|portfolio|faucet|docs)\.html$
+			redir @page /{re.page.1} 301
+			@spotQuery {
+				path /spot /perps
+				expression `{query.m}.matches("^[A-Za-z]{1,6}$")`
+			}
+			redir @spotQuery {path}/{query.m} 301
+			rewrite /spot/* /spot.html
+			rewrite /perps/* /perps.html
+			try_files {path} {path}.html
+		}
 		file_server
 	}
 }

@@ -16,7 +16,7 @@ onTheme((t) => { window.CB.dark = t === 'dark'; });
 async function update() {
   const ms = await markets();
   for (const m of ms) {
-    const card = document.querySelector(`#mk a[href="trade.html?m=${m.ticker}"]`);
+    const card = document.querySelector(`#mk a[href="/spot/${m.ticker}"]`);
     if (!card || m.ref == null) continue;
     const p = card.querySelector('.p');
     if (p) p.textContent = fmt(m.ref);

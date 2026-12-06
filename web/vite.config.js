@@ -10,8 +10,8 @@ export default defineConfig({
       external: (id) => id === 'three' || id.startsWith('three/'),
       input: {
         index: page('index.html'),
-        trade: page('trade.html'),
-        perp: page('perp.html'),
+        spot: page('spot.html'),
+        perps: page('perps.html'),
         earn: page('earn.html'),
         portfolio: page('portfolio.html'),
         faucet: page('faucet.html'),

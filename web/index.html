@@ -208,14 +208,14 @@ html,body{overflow-x:clip}
 <canvas id="gl" aria-hidden="true"></canvas>
 <div class="wrap" style="z-index:2">
   <header class="bar">
-    <a class="brand" href="./" aria-label="LastCall home">
+    <a class="brand" href="/" aria-label="LastCall home">
       <img src="/logo-128.png" alt="" width="30" height="30" style="object-fit:contain">
       LastCall
     </a>
-    <nav class="nav" aria-label="Main"><a href="trade.html">Spot</a><a href="perp.html">Perps</a><a href="earn.html">Earn</a><a href="portfolio.html">Portfolio</a><a href="docs.html">Docs</a><a href="#roadmap">Roadmap</a></nav>
+    <nav class="nav" aria-label="Main"><a href="/spot">Spot</a><a href="/perps">Perps</a><a href="/earn">Earn</a><a href="/portfolio">Portfolio</a><a href="/docs">Docs</a><a href="#roadmap">Roadmap</a></nav>
     <span class="sp"></span>
     <span id="dnslot" style="display:inline-flex"></span><span class="pill pill-soon">Onyx testnet</span>
-    <a class="btn btn-acc" href="trade.html">Open app</a>
+    <a class="btn btn-acc" href="/spot">Open app</a>
   </header>
 </div>
 
@@ -224,7 +224,7 @@ html,body{overflow-x:clip}
   <div>
     <h1 id="h1">Buy the stock.<br>Sell it <span class="acc">anytime</span></h1>
     <p class="sub">Synthetic stock tokens on Gno — the desk quotes every market while its price feed is live</p>
-    <div class="cta"><a class="btn btn-acc" href="perp.html#try">Try without a wallet</a><a class="btn btn-dark" href="trade.html">Open Trade</a><a class="btn btn-dark" href="faucet.html">Get test funds</a></div>
+    <div class="cta"><a class="btn btn-acc" href="/perps#try">Try without a wallet</a><a class="btn btn-dark" href="/spot">Open Spot</a><a class="btn btn-dark" href="/faucet">Get test funds</a></div>
   </div>
 </section>
 
@@ -314,7 +314,7 @@ html,body{overflow-x:clip}
 <footer>
   <div class="wrap">
     <div class="row">
-      <div class="links"><a href="docs.html">Docs</a><a href="https://onyx.testnets.gno.land" rel="noopener">Explorer</a><a href="docs.html#terms">Terms</a></div>
+      <div class="links"><a href="/docs">Docs</a><a href="https://onyx.testnets.gno.land" rel="noopener">Explorer</a><a href="/docs#terms">Terms</a></div>
       <p class="disc">Synthetic stock markets on the Gno Onyx testnet. Test funds only.</p>
     </div>
     <div class="word" aria-hidden="true">LastCall</div>
@@ -342,7 +342,7 @@ window.addEventListener('pointermove',function(e){CB.mx=e.clientX/window.innerWi
 
 /* markets */
 var MK=['NVDA','AAPL','TSLA','MSFT','AMZN'];
-$('#mk').innerHTML=MK.map(function(t){return '<a class="panel" href="trade.html?m='+t+'"><span class="t">s'+t+'</span><span class="p">—</span><span class="c"><b>—</b> '+t+' ref.</span><span class="go" aria-hidden="true">→</span></a>'}).join('');
+$('#mk').innerHTML=MK.map(function(t){return '<a class="panel" href="/spot/'+t+'"><span class="t">s'+t+'</span><span class="p">—</span><span class="c"><b>—</b> '+t+' ref.</span><span class="go" aria-hidden="true">→</span></a>'}).join('');
 
 /* entrances */
 if(hasG&&window.ScrollTrigger&&!RM){

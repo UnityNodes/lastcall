@@ -1,5 +1,5 @@
 // Spot terminal on the Gno desk: buy/sell synthetic stock tokens for tUSD. The desk
-// is the counterparty at its reference price. Perps live on their own page (perp.html).
+// is the counterparty at its reference price. Perps live on their own page (/perps).
 // Every read/write is a real on-chain call through chain.js.
 import {
   MARKETS, markets, balanceUSD, stockBalance, reserveUSD, positions,
@@ -21,7 +21,7 @@ const MAXQ = 10000;  // desk max per trade
 
 const st = {
   mkts: [],
-  tk: knownTicker(qs.get('m')),
+  tk: knownTicker(location.pathname.split('/')[2] || qs.get('m')),
   side: qs.get('side') === 'sell' ? 'sell' : 'buy',
   size: 1,
   unit: 'shares',   // 'shares' | 'usd' — how the Size field is entered
@@ -101,7 +101,7 @@ function renderBar() {
   $('#tmark').textContent = money(m.ref);
   $('#sizeU').textContent = st.unit === 'usd' ? 'tUSD' : sym();
   $('#uShares').textContent = sym();
-  const toPerp = $('#toPerp'); if (toPerp) toPerp.href = `perp.html?m=${st.tk}`;
+  const toPerp = $('#toPerp'); if (toPerp) toPerp.href = `/perps/${st.tk}`;
   document.title = `${sym()} — LastCall`;
   renderInfo();
   chart.setMarket(st.tk, sym());
@@ -145,7 +145,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMList
 function setMarket(tk) {
   if (tk === st.tk) return;
   st.tk = tk; st.quoted = null; st.avg = 0;
-  history.replaceState(null, '', `?m=${tk}`);
+  history.replaceState(null, '', `/spot/${tk}${location.hash}`);
   renderBar(); renderMarkets(); renderTicket(); scheduleQuote(); loadAvg();
 }
 

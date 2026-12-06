@@ -35,15 +35,15 @@
   <h1>Docs</h1>
   <div class="dgrid">
     <nav class="toc" aria-label="Sections">
-      <a href="#start">Get started</a><a href="#desk">The desk</a><a href="#trade">Trade</a><a href="#perps">Perps</a><a href="#earn">Earn</a><a href="#fees">Fees</a><a href="#tokens">Tokens</a><a href="#know">Good to know</a><a href="#contracts">Contracts</a><a href="#terms">Terms</a>
+      <a href="#start">Get started</a><a href="#desk">The desk</a><a href="#spot">Spot</a><a href="#perps">Perps</a><a href="#earn">Earn</a><a href="#fees">Fees</a><a href="#tokens">Tokens</a><a href="#know">Good to know</a><a href="#contracts">Contracts</a><a href="#terms">Terms</a>
     </nav>
     <div class="doc">
       <section id="start"><h2>Get started</h2>
         <p>LastCall is a spot and perps desk for stock tokens on the <b>Gno Onyx testnet</b>. The stock tokens (sNVDA, sAAPL, sTSLA, sMSFT, sAMZN) and the tUSD you trade them with are GRC20 test assets with no real value, priced off live stock references.</p>
         <ol>
           <li><b>Connect Adena.</b> Install the <a href="https://adena.app" target="_blank" rel="noopener">Adena</a> wallet, then press Connect.</li>
-          <li><b>Get funds.</b> Open <a href="faucet.html">Faucet</a>: claim GNOT for gas from the Gno testnet faucet, and 10,000 tUSD from the desk.</li>
-          <li><b>Trade.</b> Go to <a href="trade.html">Trade</a>, pick a market, and buy or sell with the desk.</li>
+          <li><b>Get funds.</b> Open <a href="/faucet">Faucet</a>: claim GNOT for gas from the Gno testnet faucet, and 10,000 tUSD from the desk.</li>
+          <li><b>Trade.</b> Go to <a href="/spot">Spot</a>, pick a market, and buy or sell with the desk.</li>
         </ol>
       </section>
       <section id="desk"><h2>The desk</h2>
@@ -54,8 +54,8 @@
           <li><b>Reference price.</b> One price per market: the median of the price updaters that agree within 1%. It is the mid used for both buying and selling.</li>
         </ul>
       </section>
-      <section id="trade"><h2>Trade</h2>
-        <p>On <a href="trade.html">Trade</a>, pick a market and a side, then type a size in shares. The ticket reads the exact tUSD figure straight from the desk — what you pay to buy, or receive to sell — including the fee.</p>
+      <section id="spot"><h2>Spot</h2>
+        <p>On <a href="/spot">Spot</a>, pick a market and a side, then type a size in shares. The ticket reads the exact tUSD figure straight from the desk — what you pay to buy, or receive to sell — including the fee.</p>
         <p>Press <b>Buy</b> or <b>Sell</b> and confirm once in Adena. That places an order; it fills on the <b>next desk price</b>, about a minute later, so nobody can trade on a price they already know to be old. A buy holds tUSD for up to 2% above the price now and returns the rest when it fills; if the next price is more than 2% worse, or none comes within 15 minutes, the order is refunded in full. There is no expiry on the tokens and nothing to exercise — sell back to the desk whenever you like.</p>
       </section>
       <section id="fees"><h2>Fees</h2>
@@ -72,7 +72,7 @@
         <p>Close any time (whole or partial) to settle margin plus profit, minus loss and fees. Attach a <b>stop-loss</b> and <b>take-profit</b> — drag them on the chart or type the price — and the desk keeper closes the position for you when the mark crosses. A position whose equity, after the borrow fee, falls to <b>10%</b> of its margin can be liquidated by anyone. Place a <b>limit order</b> to open at a price you pick; the keeper fills it when the mark reaches that price. The open fee is settled on what actually fills, and an order never fills at an entry worse than your limit.</p>
       </section>
       <section id="earn"><h2>Earn</h2>
-        <p>Provide tUSD to the <a href="earn.html">liquidity pool</a> whose tUSD sits in the desk reserve. Depositors earn <b>100% of the desk's trading fees</b> — 0.30% per spot trade and 0.10% per perp — shared pro-rata by shares, like a vault. Each fee reaches the share price over 24 hours, so a deposit made just before a fee lands captures none of it. You can withdraw any time, up to the part of the reserve that is not locked behind open positions and orders; a holding is either zero or at least 0.1 share.</p>
+        <p>Provide tUSD to the <a href="/earn">liquidity pool</a> whose tUSD sits in the desk reserve. Depositors earn <b>100% of the desk's trading fees</b> — 0.30% per spot trade and 0.10% per perp — shared pro-rata by shares, like a vault. Each fee reaches the share price over 24 hours, so a deposit made just before a fee lands captures none of it. You can withdraw any time, up to the part of the reserve that is not locked behind open positions and orders; a holding is either zero or at least 0.1 share.</p>
       </section>
       <section id="know"><h2>Good to know</h2>
         <ul>

@@ -1,7 +1,7 @@
 // Perp terminal on the Gno desk: open long/short stock perps with isolated tUSD
 // margin. The desk is the counterparty, mark = reference price, no funding (there
 // is no perp-vs-spot basis to correct when mark = oracle). Every read/write is a
-// real on-chain call through chain.js. Spot lives on trade.html.
+// real on-chain call through chain.js. Spot lives on /spot.
 import {
   MARKETS, markets, balanceUSD, reserveUSD, freeReserveUSD, readPerps, readOrders, knownTicker, openPerp, closePerp, closePerpPart, oi, accountOI, marketOpen,
   placeLimit, cancelOrder, setStops, addMargin, PERP, BAND,
@@ -23,7 +23,7 @@ const MAXQ = 10000;
 
 const st = {
   mkts: [],
-  tk: knownTicker(qs.get('m')),
+  tk: knownTicker(location.pathname.split('/')[2] || qs.get('m')),
   side: qs.get('side') === 'short' ? 'short' : 'long',
   size: 1,
   unit: 'shares',   // 'shares' | 'usd' — how the Size field is entered
@@ -129,7 +129,7 @@ function renderBar() {
   $('#tmark').textContent = money(m.ref);
   $('#sizeU').textContent = st.unit === 'usd' ? 'tUSD' : sym();
   $('#uShares').textContent = sym();
-  const toSpot = $('#toSpot'); if (toSpot) toSpot.href = `trade.html?m=${st.tk}`;
+  const toSpot = $('#toSpot'); if (toSpot) toSpot.href = `/spot/${st.tk}`;
   document.title = `${sym()} perp — LastCall`;
   renderInfo();
   chart.setMarket(st.tk, sym());
@@ -291,7 +291,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMList
 function setMarket(tk) {
   if (tk === st.tk) return;
   st.tk = tk;
-  history.replaceState(null, '', `?m=${tk}`);
+  history.replaceState(null, '', `/perps/${tk}${location.hash}`);
   renderBar(); renderTicket(); loadOI(); drawPosLines();
 }
 

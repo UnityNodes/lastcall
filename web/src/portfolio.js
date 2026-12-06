@@ -49,7 +49,7 @@ async function load() {
   let html = '';
   const spotHead = '<th class="num">Avg entry</th><th class="num">Reference</th><th class="num">Value</th><th class="num">P&L</th>';
   html += !pos.length
-    ? '<div class="empty-note">No stock yet — open a position on <a href="trade.html">Trade</a></div>'
+    ? '<div class="empty-note">No stock yet — open a position on <a href="/spot">Spot</a></div>'
     : `<table class="ptab"><thead><tr><th>Market</th><th class="num">Shares</th>${spotHead}</tr></thead><tbody>${
         pos.map((p) => {
           const pnlCls = p.spotPnl == null ? '' : p.spotPnl >= 0 ? 'pos' : 'neg';
@@ -68,7 +68,7 @@ async function load() {
           <td class="num ${atRisk ? 'neg' : ''}">${money(p.liq)}</td><td class="num">${money(p.margin)}</td>
           <td class="num ${p.net >= 0 ? 'pos' : 'neg'}" title="Before fees ${signedMoney(p.pnl)}">${signedMoney(p.net)}</td></tr>`;
       }).join('')
-    }</tbody></table><p class="perpnote">Close perps on <a href="perp.html">Perps</a>.</p>`;
+    }</tbody></table><p class="perpnote">Close perps on <a href="/perps">Perps</a>.</p>`;
   }
   if (ords.length) {
     const what = { market: (o) => `${o.isLong ? 'Long' : 'Short'} perp`, limit: (o) => `${o.isLong ? 'Long' : 'Short'} limit`, buy: () => 'Buy', sell: () => 'Sell' };
