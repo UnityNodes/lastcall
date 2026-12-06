@@ -25,6 +25,9 @@ var (
 	oiCapOv  = map[string]int64{} // per-ticker per-side cap override; 0 => default
 	maxLevOv = map[string]int64{} // per-ticker max leverage override; 0 => global maxLeverage
 	acctOI   = map[string]int64{}
+	skewSnap = map[string][2]int64{}
+	snapSeq  = map[string]int64{}
+	ownFlow  = map[string][2]int64{}
 )
 
 func oiCap(ticker string) int64 {
@@ -66,6 +69,10 @@ func acctKey(owner address, ticker string, isLong bool) string {
 
 func acctCap(ticker string) int64 { return oiCap(ticker) / acctOIDivisor }
 
+func holdsOtherSide(owner address, ticker string, isLong bool) bool {
+	return acctOI[acctKey(owner, ticker, !isLong)] > 0
+}
+
 func overAcctCap(owner address, ticker string, isLong bool, notional int64) bool {
 	return acctOI[acctKey(owner, ticker, isLong)]+notional > acctCap(ticker)
 }
@@ -77,7 +84,11 @@ func AccountOIOf(owner address, ticker string) string {
 }
 
 func addOI(owner address, ticker string, isLong bool, notional int64) {
-	acctOI[acctKey(owner, ticker, isLong)] += notional
+	k := acctKey(owner, ticker, isLong)
+	acctOI[k] += notional
+	if _, ok := skewSnap[ticker]; ok {
+		ownFlow[k] = [2]int64{snapSeq[ticker], flowSincePrice(k, ticker) + notional}
+	}
 	if isLong {
 		oiLong[ticker] += notional
 	} else {
@@ -142,13 +153,22 @@ func OIOf(ticker string) string {
 // skewImpactBps is the entry price impact in bps for opening `notional` on
 // `isLong`: the opener pays when they deepen the skew and fills at the oracle
 // price when they balance it. A rebate would let an instant round trip profit.
-func skewImpactBps(ticker string, isLong bool, notional int64) int64 {
-	var before int64 // how much heavier the opener's own side already is (signed)
-	if isLong {
-		before = oiLong[ticker] - oiShort[ticker]
-	} else {
-		before = oiShort[ticker] - oiLong[ticker]
+// Every fill on one price sees the skew as it stood when that price formed plus
+// what the same account already opened on that side since, so the order in
+// which different accounts are filled cannot change their entries and splitting
+// one account's order into many does not avoid the impact.
+func skewImpactBps(owner address, ticker string, isLong bool, notional int64) int64 {
+	long, short := oiLong[ticker], oiShort[ticker]
+	own := int64(0)
+	if s, ok := skewSnap[ticker]; ok {
+		long, short = s[0], s[1]
+		own = flowSincePrice(acctKey(owner, ticker, isLong), ticker)
 	}
+	before := long - short
+	if !isLong {
+		before = short - long
+	}
+	before += own
 	mid := before + notional/2 // average skew the trade pushes through, on its side
 	imp := skewImpactMaxBps * mid / skewScaleK
 	if imp > skewImpactMaxBps {
@@ -162,6 +182,18 @@ func skewImpactBps(ticker string, isLong bool, notional int64) int64 {
 
 // skewEntry applies a bps impact to the oracle price to get the fill/entry price:
 // a long fills higher and a short fills lower by `impBps` (worse when impBps > 0).
+func snapSkew(ticker string) {
+	skewSnap[ticker] = [2]int64{oiLong[ticker], oiShort[ticker]}
+	snapSeq[ticker]++
+}
+
+func flowSincePrice(k, ticker string) int64 {
+	if f, ok := ownFlow[k]; ok && f[0] == snapSeq[ticker] {
+		return f[1]
+	}
+	return 0
+}
+
 func skewEntry(price, impBps int64, isLong bool) int64 {
 	if isLong {
 		return mulDiv(price, bpsDenom+impBps, bpsDenom)

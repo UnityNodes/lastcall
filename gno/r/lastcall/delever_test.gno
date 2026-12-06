@@ -65,10 +65,11 @@ func TestHedgedPairCannotFarmAGapAfterTheCut(cur realm, t *testing.T) {
 	quote("NVDA", 100_000000)
 	usdLedger.Mint(deskAddr, 100000_000000)
 	u := trader(t, "hedger", 1000_000000)
+	w := trader(t, "hedger-2", 1000_000000)
 	testing.SetRealm(testing.NewUserRealm(u))
-	before := BalanceUSD(u)
+	before := BalanceUSD(u) + BalanceUSD(w)
 	long := openFilled(u, "NVDA", true, 10_000000, 100_000000, 100_000000)
-	short := openFilled(u, "NVDA", false, 10_000000, 100_000000, 100_000000)
+	short := openFilled(w, "NVDA", false, 10_000000, 100_000000, 100_000000)
 	marketOpen = false
 	quote("NVDA", 100_000000)
 	Delever(cross(cur), long)
@@ -80,9 +81,9 @@ func TestHedgedPairCannotFarmAGapAfterTheCut(cur realm, t *testing.T) {
 	}
 	closeFilled(u, long, 130_000000)
 	if perps.Get(idKey(short)) != nil {
-		closeFilled(u, short, 130_000000)
+		closeFilled(w, short, 130_000000)
 	}
-	if after := BalanceUSD(u); after >= before {
+	if after := BalanceUSD(u) + BalanceUSD(w); after >= before {
 		t.Fatalf("a 30%% gap paid the hedge: %d -> %d", before, after)
 	}
 }

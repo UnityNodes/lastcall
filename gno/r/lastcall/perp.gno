@@ -39,6 +39,7 @@ type perp struct {
 	stopsAt    int64 // when the stops were last set; they trigger only on a later price
 	closeSize  int64 // size of a requested close, 0 for all of it
 	closeAt    int64 // when a close was requested, 0 when none is waiting
+	oi         int64
 }
 
 var nextPerpID uint64
@@ -113,31 +114,32 @@ func openPositionCore(owner address, ticker string, isLong bool, size, margin, p
 	if notional <= 0 || notional > perpMaxNotional {
 		panic("desk: notional out of range")
 	}
-	if margin <= 0 || notional > margin*maxLevOf(ticker) {
+	if holdsOtherSide(owner, ticker, isLong) {
+		panic("desk: this account holds the other side of this market; close it first")
+	}
+	entry := skewEntry(price, skewImpactBps(owner, ticker, isLong, notional), isLong)
+	held := notionalMicroUSD(entry, size)
+	if lev := maxLevOf(ticker); margin <= 0 || notional > margin*lev || held > margin*lev {
 		panic("desk: over this market's max leverage")
 	}
-	if sideOI(ticker, isLong)+notional > oiCap(ticker) {
+	if sideOI(ticker, isLong)+held > oiCap(ticker) {
 		panic("desk: open-interest cap reached for this side")
 	}
-	if overAcctCap(owner, ticker, isLong, notional) {
+	if overAcctCap(owner, ticker, isLong, held) {
 		panic("desk: this account's open-interest cap is reached for this side")
 	}
-	// skew-priced entry on the pre-trade open interest.
-	entry := skewEntry(price, skewImpactBps(ticker, isLong, notional), isLong)
 	accrueFee(fee) // open fee -> liquidity pool yield
 	nextPerpID++
 	id := nextPerpID
 	p := &perp{
 		id: id, owner: owner, ticker: ticker, isLong: isLong,
 		size: size, entry: entry, margin: margin,
-		openTime: time.Now().Unix(),
+		openTime: time.Now().Unix(), oi: held,
 	}
 	putItem(perps, ownerPerps, owner, id, p)
 	lock(margin)
-	emitPerpOpen(p)
-	// OI is tracked at entry-notional (same basis subOI uses on close) so skew
-	// impact doesn't silently drift the open-interest sum across many trades.
-	addOI(owner, ticker, isLong, notionalMicroUSD(entry, size))
+	emitPerpOpen(p, fee)
+	addOI(owner, ticker, isLong, p.oi)
 	return id
 }
 
@@ -148,8 +150,8 @@ func ClosePerp(cur realm, id uint64) { requestClose(cur.Previous().Address(), id
 // ClosePartial asks to close `closeSize` units (6 dp) of the caller's position on
 // the first price observed after the request. Allowed while the market is closed.
 func ClosePartial(cur realm, id uint64, closeSize int64) {
-	if closeSize <= 0 {
-		panic("desk: invalid close size")
+	if closeSize < minTradeUnits {
+		panic("desk: close at least 0.001 share")
 	}
 	requestClose(cur.Previous().Address(), id, closeSize)
 }
@@ -161,6 +163,9 @@ func requestClose(owner address, id uint64, size int64) {
 	}
 	if size > p.size {
 		panic("desk: invalid close size")
+	}
+	if size > 0 && size < p.size && p.size-size < minTradeUnits {
+		panic("desk: that would leave less than 0.001 share open; close all of it")
 	}
 	if p.closeAt > 0 && time.Now().Unix()-p.closeAt <= orderTTL {
 		panic("desk: a close is already waiting for the next price")
@@ -176,7 +181,7 @@ func closingSize(p *perp) int64 {
 	if p.closeAt == 0 {
 		return 0
 	}
-	if p.closeSize == 0 || p.closeSize > p.size {
+	if p.closeSize == 0 || p.size-p.closeSize < minTradeUnits {
 		return p.size
 	}
 	return p.closeSize
@@ -293,7 +298,7 @@ func closePortion(p *perp, sz int64, mark int64, kind string) {
 		}
 	}
 	accrueFee(collectedFee(p, sz, mark, marginSlice, fee+hold)) // only what the margin covered
-	subOI(p.owner, p.ticker, p.isLong, notionalMicroUSD(p.entry, sz))
+	subOI(p.owner, p.ticker, p.isLong, takeOI(p, sz))
 	emitPerpClose(p, kind, sz, mark, payout)
 	if sz == p.size {
 		dropItem(perps, ownerPerps, p.owner, p.id)
@@ -301,6 +306,18 @@ func closePortion(p *perp, sz int64, mark int64, kind string) {
 		p.size -= sz
 		p.margin -= marginSlice
 	}
+}
+
+func takeOI(p *perp, sz int64) int64 {
+	if p.oi == 0 {
+		return notionalMicroUSD(p.entry, sz)
+	}
+	slice := p.oi
+	if sz < p.size {
+		slice = mulDiv(p.oi, sz, p.size)
+	}
+	p.oi -= slice
+	return slice
 }
 
 // settlePerp fully closes and removes the position.
@@ -314,16 +331,19 @@ func payable(p *perp, sz, mark int64) bool {
 // --- reads for the UI ---
 
 // PerpsOf returns the caller's open positions, one per line, fields comma-
-// separated: id,ticker,L|S,size,entry,margin,mark,pnl,liq,stopLoss,takeProfit,closing.
+// separated: id,ticker,L|S,size,entry,margin,mark,pnl,liq,stopLoss,takeProfit,closing,net.
 // Money and size are integers at 6 dp; mark/pnl/liq are computed live. Stop prices
-// are 0 when unset; closing is the size of a close waiting for the next price.
+// are 0 when unset; closing is the size of a close waiting for the next price; net
+// is what closing all of it now would pay minus the margin, after the close fee
+// and the borrow fee.
 func PerpsOf(owner address) string {
 	out := ""
 	eachOwned(ownerPerps, owner, func(item any) {
 		p := item.(*perp)
 		mark, _ := GetPrice(p.ticker)
-		out = joinRow(out, ufmt.Sprintf("%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d",
-			p.id, p.ticker, sideOf(p.isLong), p.size, p.entry, p.margin, mark, perpPnL(p, mark), liqPrice(p), p.stopLoss, p.takeProfit, closingSize(p)))
+		payout, _, _, _ := sliceSettle(p, p.size, mark, time.Now().Unix())
+		out = joinRow(out, ufmt.Sprintf("%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+			p.id, p.ticker, sideOf(p.isLong), p.size, p.entry, p.margin, mark, perpPnL(p, mark), liqPrice(p), p.stopLoss, p.takeProfit, closingSize(p), payout-p.margin))
 	})
 	return out
 }

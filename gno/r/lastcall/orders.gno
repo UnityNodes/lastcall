@@ -124,6 +124,9 @@ func placePerp(owner address, kind, ticker string, isLong bool, size, margin, li
 	if notional > margin*lev {
 		panic("desk: over this market's max leverage")
 	}
+	if holdsOtherSide(owner, ticker, isLong) {
+		panic("desk: this account holds the other side of this market; close it first")
+	}
 	if kind == "market" && sideOI(ticker, isLong)+notional > oiCap(ticker) {
 		panic("desk: open-interest cap reached for this side")
 	}
@@ -248,17 +251,25 @@ func quotePerp(o *order, mark int64) (perpFill, string) {
 	if !limitReady(o, mark) {
 		return perpFill{}, "price moved"
 	}
+	px := mark
+	if o.isLong {
+		px = skewEntry(mark, skewImpactBps(o.owner, o.ticker, true, notionalMicroUSD(mark, fillSize(o, mark))), true)
+	}
 	f := perpFill{}
-	f.size, f.margin, f.fee, f.back = limitFill(o, mark)
+	f.size, f.margin, f.fee, f.back = limitFill(o, px)
 	f.notional = notionalMicroUSD(mark, f.size)
+	entry := skewEntry(mark, skewImpactBps(o.owner, o.ticker, o.isLong, f.notional), o.isLong)
+	held := notionalMicroUSD(entry, f.size)
 	switch {
-	case !limitReady(o, skewEntry(mark, skewImpactBps(o.ticker, o.isLong, f.notional), o.isLong)):
+	case !limitReady(o, entry):
 		return f, "skew impact moves the fill past the limit"
 	case f.size < minTradeUnits || f.margin <= 0:
 		return f, "size below minimum"
-	case sideOI(o.ticker, o.isLong)+f.notional > oiCap(o.ticker):
+	case holdsOtherSide(o.owner, o.ticker, o.isLong):
+		return f, "account holds the other side"
+	case sideOI(o.ticker, o.isLong)+held > oiCap(o.ticker):
 		return f, "open-interest cap"
-	case overAcctCap(o.owner, o.ticker, o.isLong, f.notional):
+	case overAcctCap(o.owner, o.ticker, o.isLong, held):
 		return f, "account open-interest cap"
 	}
 	return f, ""
@@ -393,13 +404,13 @@ func OrderStatus(id uint64) string {
 }
 
 // OrdersOf returns an owner's pending orders, ';'-joined, fields comma-separated:
-// id,kind,ticker,L|S,size,margin,limit,mark,placedAt (money and size at 6 dp).
+// id,kind,ticker,L|S,size,margin,limit,mark,placedAt,fee (money and size at 6 dp).
 func OrdersOf(owner address) string {
 	out := ""
 	eachOwned(ownerOrders, owner, func(item any) {
 		o := item.(*order)
 		mark, _ := GetPrice(o.ticker)
-		out = joinRow(out, ufmt.Sprintf("%d,%s,%s,%s,%d,%d,%d,%d,%d", o.id, o.kind, o.ticker, sideOf(o.isLong), o.size, o.margin, o.limit, mark, o.placedAt))
+		out = joinRow(out, ufmt.Sprintf("%d,%s,%s,%s,%d,%d,%d,%d,%d,%d", o.id, o.kind, o.ticker, sideOf(o.isLong), o.size, o.margin, o.limit, mark, o.placedAt, o.fee))
 	})
 	return out
 }

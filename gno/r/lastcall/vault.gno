@@ -15,8 +15,11 @@ package lastcall
 // poolAssets over a day while shares stay fixed, so each share is worth more over
 // time and depositing just before a fee lands captures none of it. A withdrawal
 // burns shares for their pro-rata slice of poolAssets, paid in tUSD from the part
-// of the reserve that is not locked behind open positions and orders. All amounts are micro-USD (6 dp), like the rest of the
-// desk.
+// of the reserve that is not locked behind open positions and orders. When that
+// free part is smaller than poolAssets, a withdrawal pays the same slice of the
+// free part instead, and the rest of its claim stays with the depositors who
+// remain, so leaving first is worth no more than leaving last. All amounts are
+// micro-USD (6 dp), like the rest of the desk.
 
 import (
 	"time"
@@ -107,8 +110,9 @@ func PoolDeposit(cur realm, amount int64) int64 {
 }
 
 // PoolWithdraw burns `shares` from the caller and pays their pro-rata slice of
-// the pool in tUSD from the desk reserve. Returns the tUSD micro paid out.
-func PoolWithdraw(cur realm, shares int64) int64 {
+// the pool, or of the free reserve when that is smaller, in tUSD. It refuses to
+// pay less than minAssets. Returns the tUSD micro paid out.
+func PoolWithdraw(cur realm, shares, minAssets int64) int64 {
 	lp := cur.Previous().Address()
 	have := poolBals[lp]
 	if shares <= 0 || shares > have {
@@ -118,9 +122,12 @@ func PoolWithdraw(cur realm, shares int64) int64 {
 		panic("pool: leave at least 0.1 share or withdraw everything")
 	}
 	drip(time.Now().Unix())
-	assets := mulDiv(shares, poolAssets, poolShares)
-	if assets > freeReserve() {
-		panic("pool: the reserve is backing open positions, withdraw less")
+	assets := mulDiv(shares, payBase(poolAssets), poolShares)
+	if assets <= 0 {
+		panic("pool: nothing can be withdrawn while open positions hold the whole reserve")
+	}
+	if assets < minAssets {
+		panic("pool: the free reserve pays less than your minimum right now")
 	}
 	poolBals[lp] = have - shares
 	poolShares -= shares
@@ -135,6 +142,13 @@ func PoolWithdraw(cur realm, shares int64) int64 {
 	}
 	emitPool("PoolWithdraw", lp, assets, shares)
 	return assets
+}
+
+func payBase(total int64) int64 {
+	if free := freeReserve(); free < total {
+		return free
+	}
+	return total
 }
 
 // --- reads for the UI ---
@@ -163,4 +177,15 @@ func PoolOf(owner address) string {
 		assets = mulDiv(sh, assetsNow(), poolShares)
 	}
 	return ufmt.Sprintf("%d,%d", sh, assets)
+}
+
+// PoolWithdrawableOf is what withdrawing all of one depositor's shares would pay
+// now, in micro-USD: their slice of the pool, or of the free reserve when that is
+// smaller.
+func PoolWithdrawableOf(owner address) int64 {
+	sh := poolBals[owner]
+	if sh == 0 || poolShares == 0 {
+		return 0
+	}
+	return mulDiv(sh, payBase(assetsNow()), poolShares)
 }

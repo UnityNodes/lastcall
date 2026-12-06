@@ -52,15 +52,15 @@ func TestOICapsAndLeverage(t *testing.T) {
 func TestSkewImpact(t *testing.T) {
 	oiLong["MSFT"], oiShort["MSFT"] = 0, 0
 	// balanced book, small trade -> ~0 impact
-	if imp := skewImpactBps("MSFT", true, 100_000000); imp != 0 {
+	if imp := skewImpactBps(admin, "MSFT", true, 100_000000); imp != 0 {
 		t.Fatalf("balanced impact: got %d want 0", imp)
 	}
 	// long-heavy by $500k -> opening more long hits the +max (1.00%)
 	oiLong["MSFT"] = 500_000_000000
-	if imp := skewImpactBps("MSFT", true, 0); imp != 100 {
+	if imp := skewImpactBps(admin, "MSFT", true, 0); imp != 100 {
 		t.Fatalf("deepen impact: got %d want 100", imp)
 	}
-	if imp := skewImpactBps("MSFT", false, 0); imp != 0 {
+	if imp := skewImpactBps(admin, "MSFT", false, 0); imp != 0 {
 		t.Fatalf("balancing side pays no impact and gets no rebate: got %d", imp)
 	}
 	// a long fills higher and a short fills lower by the impact

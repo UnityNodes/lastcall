@@ -224,6 +224,7 @@ func aggregate(ticker string) {
 		return
 	}
 	prices[ticker] = Price{Value: median(agreed), ObservedAt: oldest}
+	snapSkew(ticker)
 }
 
 func median(vals []int64) int64 {

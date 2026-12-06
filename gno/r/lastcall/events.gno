@@ -24,9 +24,9 @@ func emitSpot(kind string, owner address, ticker string, size, price, usd int64)
 	chain.Emit(kind, "owner", owner.String(), "ticker", ticker, "size", num(size), "price", num(price), "usd", num(usd))
 }
 
-func emitPerpOpen(p *perp) {
+func emitPerpOpen(p *perp, fee int64) {
 	chain.Emit("PerpOpen", "owner", p.owner.String(), "id", ref(p.id), "ticker", p.ticker, "side", sideOf(p.isLong),
-		"size", num(p.size), "price", num(p.entry), "margin", num(p.margin))
+		"size", num(p.size), "price", num(p.entry), "margin", num(p.margin), "fee", num(fee))
 }
 
 func emitPerpClose(p *perp, kind string, size, mark, payout int64) {

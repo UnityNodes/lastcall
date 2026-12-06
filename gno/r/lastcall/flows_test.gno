@@ -21,6 +21,7 @@ func reset() {
 	}
 	spotCost = map[costKey]int64{}
 	oiLong, oiShort, acctOI = map[string]int64{}, map[string]int64{}, map[string]int64{}
+	skewSnap, snapSeq, ownFlow = map[string][2]int64{}, map[string]int64{}, map[string][2]int64{}
 	prices = map[string]Price{}
 	submitted = map[string]map[address]Price{}
 	openVotes = map[address]bool{}
@@ -74,7 +75,7 @@ func TestLargeDepositMintsExactShares(cur realm, t *testing.T) {
 	if got != 4997_571636 {
 		t.Fatalf("shares: got %d want 4997571636", got)
 	}
-	paid := PoolWithdraw(cross(cur), got)
+	paid := PoolWithdraw(cross(cur), got, 0)
 	if paid > 5000_000000 || paid < 4999_999998 {
 		t.Fatalf("round trip paid %d", paid)
 	}

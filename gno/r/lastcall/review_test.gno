@@ -17,8 +17,8 @@ func TestPoolShareCannotBeInflated(cur realm, t *testing.T) {
 	victim := trader(t, "victim", 2000_000000)
 	testing.SetRealm(testing.NewUserRealm(attacker))
 	PoolDeposit(cross(cur), 1_000000)
-	uassert.AbortsContains(t, cur, "0.1 share", func() { PoolWithdraw(cross(cur), 999999) })
-	PoolWithdraw(cross(cur), 900000)
+	uassert.AbortsContains(t, cur, "0.1 share", func() { PoolWithdraw(cross(cur), 999999, 0) })
+	PoolWithdraw(cross(cur), 900000, 0)
 	poolAssets += 1002_000000
 	usdLedger.Mint(deskAddr, 1002_000000)
 	testing.SetRealm(testing.NewUserRealm(victim))
@@ -42,7 +42,7 @@ func TestPoolCannotTakeEscrowAndWinnerCannotEither(cur realm, t *testing.T) {
 	pos := openFilled(winner, "NVDA", true, 10_000000, 100_000000, 100_000000)
 	closeFilled(winner, pos, 200_000000)
 	testing.SetRealm(testing.NewUserRealm(lp))
-	uassert.AbortsContains(t, cur, "backing", func() { PoolWithdraw(cross(cur), shares) })
+	uassert.AbortsContains(t, cur, "minimum", func() { PoolWithdraw(cross(cur), shares, 1000_000000) })
 	testing.SetRealm(testing.NewUserRealm(maker))
 	CancelOrder(cross(cur), order)
 	if got := BalanceUSD(maker); got != 600_000000 {
@@ -174,7 +174,7 @@ func TestFeesReachTheShareOverADay(cur realm, t *testing.T) {
 	accrueFee(100_000000)
 	testing.SetRealm(testing.NewUserRealm(late))
 	got := PoolDeposit(cross(cur), 999000_000000)
-	if paid := PoolWithdraw(cross(cur), got); paid > 999000_000000 {
+	if paid := PoolWithdraw(cross(cur), got, 0); paid > 999000_000000 {
 		t.Fatalf("late depositor took fees: %d", paid-999000_000000)
 	}
 	testing.SkipHeights(daySkip)
@@ -254,7 +254,7 @@ func TestStopWaitsUntilTheReserveCanPayIt(cur realm, t *testing.T) {
 	SetStops(cross(cur), pos, 0, 150_000000)
 	next("NVDA", 150_000000)
 	testing.SetRealm(testing.NewUserRealm(lp))
-	PoolWithdraw(cross(cur), shares)
+	PoolWithdraw(cross(cur), shares, 0)
 	testing.SetRealm(testing.NewUserRealm(stranger))
 	uassert.AbortsContains(t, cur, "in full", func() { TriggerStop(cross(cur), pos) })
 	testing.SetRealm(testing.NewUserRealm(lp))

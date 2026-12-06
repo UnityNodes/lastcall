@@ -56,7 +56,7 @@ func Delever(cur realm, id uint64) {
 	}
 	for i := 0; i < deleverPasses; i++ {
 		cut := deleverSize(p, mark, time.Now().Unix())
-		if cut >= p.size {
+		if cut > p.size-minTradeUnits {
 			break
 		}
 		cutToMargin(p, cut, mark)
@@ -64,7 +64,7 @@ func Delever(cur realm, id uint64) {
 			return
 		}
 	}
-	settlePerp(p, mark, "delever")
+	settlePerp(p, mark, "cutclose")
 }
 
 func deleverSize(p *perp, mark, now int64) int64 {
@@ -94,7 +94,7 @@ func cutToMargin(p *perp, sz, mark int64) {
 	}
 	lock(payout)
 	accrueFee(collectedFee(p, sz, mark, marginSlice, fee+hold))
-	subOI(p.owner, p.ticker, p.isLong, notionalMicroUSD(p.entry, sz))
+	subOI(p.owner, p.ticker, p.isLong, takeOI(p, sz))
 	emitPerpClose(p, "delever", sz, mark, payout)
 	p.size -= sz
 	p.margin = p.margin - marginSlice + payout

@@ -185,7 +185,7 @@ func TestCloseWaitsWhenAnLPEmptiesThePool(cur realm, t *testing.T) {
 	owed, _, _, _ := sliceSettle(mustPerp(pos), mustPerp(pos).size, 120_000000, time.Now().Unix())
 	next("NVDA", 120_000000)
 	testing.SetRealm(testing.NewUserRealm(lp))
-	PoolWithdraw(cross(cur), shares)
+	PoolWithdraw(cross(cur), shares, 0)
 	uassert.AbortsContains(t, cur, "in full", func() { FillClose(cross(cur), pos) })
 	if got := BalanceUSD(w); got >= owed {
 		t.Fatalf("paid %d before the reserve could cover %d", got, owed)
