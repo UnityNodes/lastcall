@@ -22,7 +22,8 @@ test('closing needs a whole id and a well formed key', () => {
 test('groups an IPv6 visitor by its /64', () => {
   assert.equal(clientBucket('203.0.113.9'), '203.0.113.9');
   assert.equal(clientBucket('2001:db8:1:2:aaaa::1'), clientBucket('2001:0db8:0001:0002::ffff'));
-  assert.notEqual(clientBucket('2001:db8:1:2::1'), clientBucket('2001:db8:1:3::1'));
+  assert.equal(clientBucket('2001:db8:1:2::1'), clientBucket('2001:db8:1:ffff::1'));
+  assert.notEqual(clientBucket('2001:db8:1::1'), clientBucket('2001:db8:2::1'));
 });
 
 test('limits each visitor per hour and everyone per day', () => {

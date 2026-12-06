@@ -17,7 +17,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { loadEnv, parseRows, idsOf, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession, nextSlot, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
+import { loadEnv, parseRows, idsOf, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession, soloPriceOk, spendEarly, nextSlot, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
 import { createGno } from './gno.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -33,13 +33,17 @@ const CFG = {
   key: ENV.GNOKEY_KEY || 'keeper',
   remote: ENV.REMOTE || 'https://rpc.onyx.testnets.gno.land:443',
   chainId: ENV.CHAINID || 'onyx-1',
-  pkgpath: ENV.PKGPATH || 'gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v4',
+  pkgpath: ENV.PKGPATH || 'gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v5',
   role: ENV.ROLE || 'keeper',
   primary: ENV.PRICE_PRIMARY || 'yahoo',
   tolerance: Number(ENV.PRICE_TOLERANCE || 0.02),
+  closedTolerance: Number(ENV.PRICE_TOLERANCE_CLOSED || 0.05),
+  soloMaxMove: Number(ENV.SOLO_MAX_MOVE || 0.1),
   pollSec: Number(ENV.POLL_SEC || 60),
-  pollClosedSec: Number(ENV.POLL_CLOSED_SEC || 300),
+  pollClosedSec: Number(ENV.POLL_CLOSED_SEC || 540),
   demandSec: Number(ENV.DEMAND_SEC || 30),
+  earlyPerHour: Number(ENV.EARLY_PER_HOUR || 20),
+  requestLagSec: Number(ENV.REQUEST_LAG_SEC || 12),
   indexer: ENV.INDEXER_URL || 'https://indexer.onyx.testnets.gno.land/graphql/query',
   address: ENV.KEEPER_ADDR || '',
   faucetUrl: ENV.FAUCET_URL || '',
@@ -93,7 +97,7 @@ async function fromYahoo(ticker, interval, range) {
     if (o == null || h == null || l == null || c == null) continue;
     candles.push([ts[i], +o.toFixed(4), +h.toFixed(4), +l.toFixed(4), +c.toFixed(4)]);
   }
-  return { price: price > 0 ? price : null, candles, state: res?.meta?.marketState || null };
+  return { price: price > 0 ? price : null, candles, period: res?.meta?.currentTradingPeriod?.regular || null };
 }
 
 let lastTopUp = 0;
@@ -173,8 +177,8 @@ function writeStore(store, ts) {
 }
 
 async function fetchTicker(ticker, prev, wantDaily) {
-  let price = null, intra = null, daily = null, state = null;
-  try { const y = await fromYahoo(ticker, '5m', '5d'); price = y.price; state = y.state; if (y.candles.length) intra = y.candles; }
+  let price = null, intra = null, daily = null, period = null;
+  try { const y = await fromYahoo(ticker, '5m', '5d'); price = y.price; period = y.period; if (y.candles.length) intra = y.candles; }
   catch (e) { log(`yahoo 5m ${ticker} failed: ${e.message}`); }
   if (wantDaily || !prev?.d?.length) {
     await sleep(1200);
@@ -184,10 +188,15 @@ async function fetchTicker(ticker, prev, wantDaily) {
   let second = { price: null, status: null };
   try { second = await fromNasdaq(ticker); }
   catch (e) { log(`nasdaq ${ticker} failed: ${e.message}`); }
+  const open = regularSession(period, second.status, Math.floor(Date.now() / 1000));
   const [first, check] = CFG.primary === 'nasdaq' ? [second.price, price] : [price, second.price];
-  const checked = checkedPrice(first, check, CFG.tolerance);
+  let checked = checkedPrice(first, check, open === false ? CFG.closedTolerance : CFG.tolerance);
   if (checked == null && price > 0 && second.price > 0) log(`${ticker}: yahoo $${price} and nasdaq $${second.price} disagree, skipping`);
-  return { price: checked, open: regularSession(state, second.status), candles: { i: intra || prev?.i || [], d: daily || prev?.d || [] } };
+  if (checked != null && !(price > 0 && second.price > 0)) {
+    const desk = await deskValueOf(ticker);
+    if (!soloPriceOk(checked, desk, CFG.soloMaxMove)) { log(`${ticker}: only one source answered and $${checked} is far from the desk's $${desk}, skipping`); checked = null; }
+  }
+  return { price: checked, open, candles: { i: intra || prev?.i || [], d: daily || prev?.d || [] } };
 }
 
 let store = loadStore();
@@ -210,6 +219,11 @@ async function vote(open) {
     lastVote = open;
     log(`voted market ${open ? 'open' : 'closed'}`);
   } catch (e) { log(`market vote failed: ${e.message}`); }
+}
+
+async function deskValueOf(ticker) {
+  try { return Number((await qeval(`GetPrice("${ticker}")`)).match(/\((\d+) int64\)/)?.[1] ?? 0) / MICRO; }
+  catch { return 0; }
 }
 
 async function deskPriceAt(ticker) {
@@ -247,6 +261,7 @@ async function cycle(started) {
   }
   if (wantDaily) lastDaily = started;
 
+  await vote(open);
   const batch = quoteBatch(prices);
   let pushed = false;
   if (!batch) log('no fresh quote from any source, pushing nothing');
@@ -254,15 +269,14 @@ async function cycle(started) {
     pushed = true;
     log(`quoted ${Object.entries(prices).map(([t, v]) => `${t} $${(v / MICRO).toFixed(2)}`).join(' · ')}`);
   }
-  await vote(open);
   try { marketOpen = /\btrue\b/.test(await qeval('IsMarketOpen()')); } catch {}
+  await watchBalance();
   if (!keeper) return;
 
-  writeStore(store, started);
+  try { writeStore(store, started); } catch (e) { log(`candles write failed: ${e.message}`); }
   const first = Object.keys(prices)[0];
   if (pushed && first && !(await waitForDeskPrice(first, started))) log('desk price did not move this cycle, other updaters are late');
   await act();
-  await watchBalance();
 }
 
 async function latestRequest() {
@@ -287,12 +301,19 @@ async function requested() {
   } catch { return false; }
 }
 
+let earlyAt = [];
+
 async function waitForCycle(every) {
   const due = nextSlot(Date.now(), every);
   while (Date.now() < due) {
     const step = every > CFG.demandSec ? Math.min(nextSlot(Date.now(), CFG.demandSec), due) : due;
     await sleep(step - Date.now());
-    if (Date.now() < due && (await requested())) return 'a new request';
+    if (Date.now() >= due || !(await requested())) continue;
+    const early = spendEarly(earlyAt, Math.floor(Date.now() / 1000), CFG.earlyPerHour);
+    earlyAt = early.times;
+    if (!early.ok) { log('a new request waits for the regular cycle: early quotes are at their hourly cap'); continue; }
+    await sleep(CFG.requestLagSec * 1000);
+    return 'a new request';
   }
   return null;
 }

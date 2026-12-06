@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadEnv, qevalString, parseRows, idsOf, nextSlot, observedAtOf, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession, requestQuery, latestHeightOf } from './lib.mjs';
+import { loadEnv, qevalString, parseRows, idsOf, nextSlot, observedAtOf, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, noteResult, dropGone, checkedPrice, parseDollars, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly } from './lib.mjs';
 
 test('reads env lines and strips quotes', () => {
   assert.deepEqual(loadEnv('# c\nPOLL_SEC=45\r\nKEY="a b"\nbad line\n'), { POLL_SEC: '45', KEY: 'a b' });
@@ -92,11 +92,13 @@ test('reads a Nasdaq dollar string', () => {
 });
 
 test('market is open only in the regular session', () => {
-  assert.equal(regularSession('REGULAR', 'Closed'), true);
-  assert.equal(regularSession('POST', null), false);
-  assert.equal(regularSession(null, 'Open'), true);
-  assert.equal(regularSession(null, 'After-Hours'), false);
-  assert.equal(regularSession(null, null), null);
+  const period = { start: 1000, end: 2000 };
+  assert.equal(regularSession(period, 'Closed', 1500), true);
+  assert.equal(regularSession(period, 'Open', 2000), false);
+  assert.equal(regularSession(period, 'Open', 999), false);
+  assert.equal(regularSession(null, 'Open', 1500), true);
+  assert.equal(regularSession({}, 'After-Hours', 1500), false);
+  assert.equal(regularSession(null, null, 1500), null);
 });
 
 test('asks the indexer only for requests that wait for a price', () => {
@@ -110,4 +112,25 @@ test('reads the newest request height', () => {
   assert.equal(latestHeightOf({ data: { getTransactions: [{ block_height: 1651904 }] } }), 1651904);
   assert.equal(latestHeightOf({ data: { getTransactions: null } }), 0);
   assert.throws(() => latestHeightOf({ errors: [{ message: 'bad filter' }] }), /bad filter/);
+});
+
+test('gasPriceOf reads the chain gas price and fees scale with it', () => {
+  const p = gasPriceOf('{"gas":"1000","price":"2ugnot"}');
+  assert.deepEqual(p, { gas: 1000, ugnot: 2 });
+  assert.equal(gasFeeFor(20_000_000, p), '48000ugnot');
+  assert.equal(gasPriceOf('not json'), null);
+  assert.equal(gasPriceOf('{"gas":"0","price":"1ugnot"}'), null);
+});
+
+test('soloPriceOk refuses a single-source price far from the desk', () => {
+  assert.equal(soloPriceOk(1.3881, 138.81, 0.1), false);
+  assert.equal(soloPriceOk(140, 138.81, 0.1), true);
+  assert.equal(soloPriceOk(140, 0, 0.1), true);
+});
+
+test('spendEarly allows a few early quotes an hour and forgets old ones', () => {
+  let times = [];
+  for (let i = 0; i < 3; i++) times = spendEarly(times, 100 + i, 3).times;
+  assert.equal(spendEarly(times, 200, 3).ok, false);
+  assert.equal(spendEarly(times, 100 + 3600, 3).ok, true);
 });

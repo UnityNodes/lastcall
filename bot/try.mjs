@@ -22,6 +22,7 @@ const CFG = {
   ttlSec: 600,
   maxOpen: 8,
   rules: { perClient: Number(E.TRY_PER_CLIENT || 3), windowSec: 3600, perDay: Number(E.TRY_PER_DAY || 40) },
+  dayRules: { perClient: Number(E.TRY_PER_CLIENT_DAY || 6), windowSec: 86400, perDay: Number(E.TRY_PER_DAY || 40) },
   attemptRules: { perClient: 6, windowSec: 600, perDay: 500 },
   closesPerSweep: 3,
   gas: 40_000_000,
@@ -44,8 +45,8 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 const now = () => Math.floor(Date.now() / 1000);
 
 function load() {
-  try { const s = JSON.parse(readFileSync(CFG.state, 'utf8')); return { usage: s.usage || {}, open: s.open || {}, pending: s.pending || {} }; }
-  catch { return { usage: {}, open: {}, pending: {} }; }
+  try { const s = JSON.parse(readFileSync(CFG.state, 'utf8')); return { usage: s.usage || {}, daily: s.daily || {}, open: s.open || {}, pending: s.pending || {} }; }
+  catch { return { usage: {}, daily: {}, open: {}, pending: {} }; }
 }
 let state = load();
 function save(next) {
@@ -76,8 +77,10 @@ async function open({ ticker, side }, bucket) {
   if (Object.keys(state.open).length + Object.keys(state.pending).length >= CFG.maxOpen) throw new Refusal(429, 'the demo wallet is busy, try again in a few minutes');
   if (!await isFresh(ticker)) throw new Refusal(409, 'last call has passed: the price feed is quiet');
   if (await gnot() < CFG.gnotStop) throw new Refusal(503, 'the demo wallet is out of gas');
+  const day = takeSlot(state.daily, bucket, now(), CFG.dayRules);
+  if (!day.ok) throw new Refusal(429, `that is ${CFG.dayRules.perClient} tries today, come back tomorrow`);
   const slot = takeSlot(state.usage, bucket, now(), CFG.rules);
-  save({ ...state, usage: slot.usage });
+  save({ ...state, usage: slot.usage, daily: slot.ok ? day.usage : state.daily });
   if (!slot.ok) throw new Refusal(429, slot.reason);
   if (qevalInt(await gno.qeval(`BalanceUSD("${CFG.address}")`)) < CFG.usdFloor) await gno.maketx('FaucetUSD', [], CFG.gas);
   const price = Number((await gno.qeval(`GetPrice("${ticker}")`)).match(/\((\d+) int64\)/)[1]);
@@ -163,6 +166,7 @@ async function admitted(bucket, limit, job) {
 function requestOpen(wanted, bucket) {
   const quota = takeSlot(state.usage, bucket, now(), CFG.rules);
   if (!quota.ok) throw new Refusal(429, quota.reason);
+  if (!takeSlot(state.daily, bucket, now(), CFG.dayRules).ok) throw new Refusal(429, `that is ${CFG.dayRules.perClient} tries today, come back tomorrow`);
   return admitted(bucket, 3, () => {
     const attempt = takeSlot(attempts, bucket, now(), CFG.attemptRules);
     attempts = attempt.usage;
@@ -171,13 +175,21 @@ function requestOpen(wanted, bucket) {
   });
 }
 
-async function requestClose({ id, key }, bucket) {
+let following = null;
+const followOnce = () => (following ??= serial(follow, false).finally(() => { following = null; }));
+
+function requestClose({ id, key }, bucket) {
   const mine = () => {
     if (!sameKey(state.open[id]?.key, key)) throw new Refusal(404, 'that position is already closing, closed or not yours');
   };
-  if (!state.open[id] && Object.keys(state.pending).length) await serial(follow, false);
-  mine();
-  return admitted(bucket, 6, () => serial(() => { mine(); return close(id); }));
+  return admitted(bucket, 6, async () => {
+    const attempt = takeSlot(attempts, bucket, now(), CFG.attemptRules);
+    attempts = attempt.usage;
+    if (!attempt.ok) throw new Refusal(429, 'too many requests, come back later');
+    if (!state.open[id] && Object.keys(state.pending).length) await followOnce();
+    mine();
+    return serial(() => { mine(); return close(id); });
+  });
 }
 
 async function route(req) {
@@ -211,4 +223,4 @@ function tick() {
 }
 tick();
 setInterval(tick, 60_000);
-setInterval(() => { if (Object.keys(state.pending).length) serial(follow, false).catch((e) => log(`follow failed: ${e.message.slice(0, 160)}`)); }, 5_000);
+setInterval(() => { if (Object.keys(state.pending).length) followOnce().catch((e) => log(`follow failed: ${e.message.slice(0, 160)}`)); }, 5_000);

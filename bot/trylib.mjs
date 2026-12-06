@@ -28,7 +28,7 @@ export function clientBucket(ip) {
   const left = head ? head.split(':') : [];
   const right = tail ? tail.split(':') : [];
   const full = ip.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
-  return full.slice(0, 4).map((h) => parseInt(h || '0', 16).toString(16)).join(':') + '::/64';
+  return full.slice(0, 3).map((h) => parseInt(h || '0', 16).toString(16)).join(':') + '::/48';
 }
 
 export function takeSlot(usage, bucket, now, { perClient, windowSec, perDay }) {

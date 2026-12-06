@@ -1,12 +1,22 @@
 import { spawn } from 'node:child_process';
-import { gasFeeFor } from './lib.mjs';
+import { gasFeeFor, gasPriceOf } from './lib.mjs';
+
+const GAS_PRICE_EVERY_MS = 600_000;
 
 export function createGno({ gnokey, home, pass, key, remote, chainId, pkgpath }) {
-  const maketx = (funcName, callArgs, gasWanted) =>
+  let price = { gas: 1000, ugnot: 1 }, priceAt = 0;
+  const gasPrice = async () => {
+    if (Date.now() - priceAt < GAS_PRICE_EVERY_MS) return price;
+    priceAt = Date.now();
+    price = gasPriceOf(await abci('auth/gasprice', '').catch(() => '')) ?? price;
+    return price;
+  };
+  const maketx = async (funcName, callArgs, gasWanted) => send(funcName, callArgs, gasWanted, await gasPrice());
+  const send = (funcName, callArgs, gasWanted, gp) =>
     new Promise((resolve, reject) => {
       const args = ['maketx', 'call', '-insecure-password-stdin', '-pkgpath', pkgpath, '-func', funcName];
       for (const a of callArgs) args.push('-args', String(a));
-      args.push('-gas-fee', gasFeeFor(gasWanted), '-gas-wanted', String(gasWanted), '-broadcast',
+      args.push('-gas-fee', gasFeeFor(gasWanted, gp), '-gas-wanted', String(gasWanted), '-broadcast',
         '-chainid', chainId, '-remote', remote, '-home', home, key);
       const p = spawn(gnokey, args, { stdio: ['pipe', 'pipe', 'pipe'], timeout: 60_000 });
       let out = '';
@@ -18,6 +28,7 @@ export function createGno({ gnokey, home, pass, key, remote, chainId, pkgpath })
         const reason = (out.match(/desk: [^\n"]+|pool: [^\n"]+/) || out.match(/Data:\s*(.+)/) || [])[0];
         reject(new Error((reason || out.trim().split('\n').pop() || `exit ${code}`).slice(0, 200)));
       });
+      p.stdin.on('error', () => {});
       p.stdin.end(pass + '\n');
     });
 

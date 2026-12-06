@@ -37,13 +37,32 @@ export const parseDollars = (text) => {
   return n > 0 ? n : null;
 };
 
-export function regularSession(yahooState, nasdaqStatus) {
-  if (yahooState) return yahooState === 'REGULAR';
+export function regularSession(period, nasdaqStatus, nowSec) {
+  if (period?.start > 0 && period?.end > period.start) return nowSec >= period.start && nowSec < period.end;
   if (nasdaqStatus) return nasdaqStatus === 'Open';
   return null;
 }
 
-export const gasFeeFor = (gasWanted) => `${Math.ceil((gasWanted / 1000) * 1.2)}ugnot`;
+export const GAS_FEE_MARGIN = 1.2;
+
+export const gasPriceOf = (raw) => {
+  try {
+    const j = JSON.parse(raw);
+    const gas = Number(j.gas), ugnot = Number(String(j.price).match(/^(\d+)ugnot$/)?.[1]);
+    return gas > 0 && ugnot > 0 ? { gas, ugnot } : null;
+  } catch { return null; }
+};
+
+export const gasFeeFor = (gasWanted, price = { gas: 1000, ugnot: 1 }) =>
+  `${Math.ceil((gasWanted / price.gas) * price.ugnot * GAS_FEE_MARGIN)}ugnot`;
+
+export const soloPriceOk = (price, deskPrice, maxMove) =>
+  !(deskPrice > 0) || Math.abs(price - deskPrice) / deskPrice <= maxMove;
+
+export function spendEarly(times, nowSec, perHour) {
+  const recent = times.filter((t) => nowSec - t < 3600);
+  return recent.length < perHour ? { ok: true, times: [...recent, nowSec] } : { ok: false, times: recent };
+}
 
 export const parseUgnot = (raw) => Number((raw || '').match(/(\d+)ugnot/)?.[1] ?? 0);
 
