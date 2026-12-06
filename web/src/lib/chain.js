@@ -13,17 +13,12 @@ export const NET = {
   faucet: "https://faucet.gno.land",
   name: "Onyx testnet",
 };
+import { MARKETS, symbolOf, knownTicker, BAND, refundReason } from "./markets.js";
+export { MARKETS, symbolOf, knownTicker, BAND, refundReason };
 const MICRO = 1_000_000;
 const GAS = { wanted: 40_000_000, fee: 48_000 };
 
-export const MARKETS = [
-  { ticker: "NVDA", name: "NVIDIA" },
-  { ticker: "AAPL", name: "Apple" },
-  { ticker: "TSLA", name: "Tesla" },
-  { ticker: "MSFT", name: "Microsoft" },
-  { ticker: "AMZN", name: "Amazon" },
-];
-export const symbolOf = (t) => "s" + t;
+const microUp = (usd) => String(Math.ceil(Math.round(usd * MICRO * 1000) / 1000));
 
 /* ---------------- RPC reads ---------------- */
 const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
@@ -179,8 +174,6 @@ export const faucet = (onStep) => call("FaucetUSD", [], onStep);
 /* ---------------- perps ---------------- */
 // Desk-counterparty perps: isolated margin in tUSD, mark = reference price, no funding.
 export const PERP = { feeBps: 10, feeRate: 0.001, maxLeverage: 10, maintRate: 0.1, closedLeverage: 2 };
-/** A market order, buy or sell fills on the next desk price if it is at most this much worse. */
-export const BAND = 0.02;
 
 // qeval returns strings wrapped as (" ... " string); pull the quoted payload out.
 const unquote = (s) => { const m = (s || "").match(/"([\s\S]*)"/); return m ? m[1] : ""; };
@@ -223,20 +216,20 @@ export async function avgEntry(ticker, addr) {
 
 /** Open a long/short perp: `shares` stock units backed by `marginUsd` tUSD. */
 export const openPerp = (ticker, isLong, shares, marginUsd, onStep) =>
-  call("OpenPerp", [ticker, isLong ? "true" : "false", String(Math.round(shares * MICRO)), String(Math.round(marginUsd * MICRO))], onStep);
+  call("OpenPerp", [ticker, isLong ? "true" : "false", String(Math.round(shares * MICRO)), microUp(marginUsd)], onStep);
 export const closePerp = (id, onStep) => call("ClosePerp", [String(id)], onStep);
 export const closePerpPart = (id, shares, onStep) => call("ClosePartial", [String(id), String(Math.round(shares * MICRO))], onStep);
-export const addMargin = (id, usd, onStep) => call("AddMargin", [String(id), String(Math.round(usd * MICRO))], onStep);
+export const addMargin = (id, usd, onStep) => call("AddMargin", [String(id), microUp(usd)], onStep);
 
 /* ---------------- orders ---------------- */
 // Every trade is an order that fills on the first desk price observed after it.
 // A limit waits for its price (long: at/below, short: at/above) and can be cancelled.
 export const placeLimit = (ticker, isLong, shares, marginUsd, limitPrice, onStep) =>
-  call("PlaceLimit", [ticker, isLong ? "true" : "false", String(Math.round(shares * MICRO)), String(Math.round(marginUsd * MICRO)), String(Math.round(limitPrice * MICRO))], onStep);
+  call("PlaceLimit", [ticker, isLong ? "true" : "false", String(Math.round(shares * MICRO)), microUp(marginUsd), String(Math.round(limitPrice * MICRO))], onStep);
 export const cancelOrder = (id, onStep) => call("CancelOrder", [String(id)], onStep);
-/** Pending orders for an address: market and limit perps, spot buys and sells. */
-export async function ordersOf(addr) {
-  const str = unquote(await safe(qeval(`OrdersOf("${addr}")`)));
+/** Pending orders for an address: market and limit perps, spot buys and sells. Throws when the read fails. */
+export async function readOrders(addr) {
+  const str = unquote(await qeval(`OrdersOf("${addr}")`));
   if (!str) return [];
   return str.split(";").map((line) => {
     const [id, kind, ticker, side, size, margin, limit, mark, placedAt] = line.split(",");
@@ -248,6 +241,7 @@ export async function ordersOf(addr) {
     };
   });
 }
+export const ordersOf = (addr) => readOrders(addr).catch(() => []);
 /** "pending", "filled", "filled:<position id>", "refunded:<reason>" or "unknown". */
 export async function orderStatus(id) {
   return unquote(await qeval(`OrderStatus(${Number(id)})`)) || "unknown";

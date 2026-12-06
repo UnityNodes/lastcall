@@ -235,16 +235,16 @@ html,body{overflow-x:clip}
       <p class="recv">1 sNVDA · buy from the desk<span class="amt" id="heroPx">—<small>tUSD</small></span></p>
       <div class="outs">
         <div><b>In your wallet</b>1 sNVDA, a GRC20 token that tracks NVDA</div>
-        <div><b>Sell any time</b>Back to the desk for tUSD at the reference price</div>
+        <div><b>Sell any time</b>Back to the desk for tUSD on the next price</div>
       </div>
-      <p class="warn">The token's value follows the NVDA reference price. 0.30% fee, included in the quote.</p>
+      <p class="warn">The token's value follows the NVDA reference price. 0.30% fee each side.</p>
     </div>
   </div>
 </section>
 
 <section class="sc wrap trade" id="desk" data-shape="2" data-side="1" aria-labelledby="deskT">
   <div class="half" style="width:min(100%,760px)">
-    <h2 class="h2 rv" id="deskT">One desk, <span class="acc">a firm price both ways</span></h2>
+    <h2 class="h2 rv" id="deskT">One desk, <span class="acc">the next price both ways</span></h2>
     <div class="panel rv" style="padding:30px 32px">
       <div class="outs" style="margin-top:0">
         <div><b>Buy</b>tUSD leaves your wallet, sNVDA is minted to you</div>
@@ -258,13 +258,13 @@ html,body{overflow-x:clip}
 
 <section class="sc wrap" id="how" data-shape="3" data-side="-1" aria-labelledby="howT">
   <div class="half r">
-    <h2 class="h2 rv" id="howT">Settles <span class="acc">instantly</span></h2>
-    <p class="sub rv" style="margin-top:28px;max-width:40ch">No expiry. A trade is one onchain call — mint on buy, burn on sell. You hold the token and your keys the whole time.</p>
+    <h2 class="h2 rv" id="howT">Fills on <span class="acc">the next price</span></h2>
+    <p class="sub rv" style="margin-top:28px;max-width:40ch">You sign once. The order waits in the realm for the first price observed after it, so nobody trades on a price they already know. Mint on buy, burn on sell, your keys the whole time.</p>
     <div class="panel track rv" style="margin-top:40px">
       <div class="outs" style="margin-top:0;grid-template-columns:repeat(3,1fr)">
-        <div><b>1 · Quote</b>The desk returns the exact tUSD figure</div>
+        <div><b>1 · Order</b>tUSD for up to 2% above the price now is held</div>
         <div><b>2 · Sign</b>You confirm once in Adena</div>
-        <div><b>3 · Settle</b>Tokens move in the same block</div>
+        <div><b>3 · Fill</b>The next price fills it, usually within a minute; the rest comes back</div>
       </div>
     </div>
   </div>
@@ -280,9 +280,9 @@ html,body{overflow-x:clip}
         <li>Payouts<span>from the desk tUSD reserve</span></li>
         <li>Reads<span>straight from the Onyx RPC</span></li></ul></div>
       <div class="panel desk rv"><h3><i></i>The LastCall desk</h3><ul>
-        <li>Price<span>one reference per market, set by the desk</span></li>
+        <li>Price<span>the median of two independent price updaters</span></li>
         <li>Counterparty<span>the desk, only on a live quote</span></li>
-        <li>Fee<span>0.30% each side, included in the quote</span></li></ul></div>
+        <li>Fee<span>0.30% each side</span></li></ul></div>
     </div>
   </div>
 </section>
@@ -302,9 +302,9 @@ html,body{overflow-x:clip}
     <div class="panel"><span class="when now">Live now</span><h3>Live prices</h3><ul>
       <li>Live price feed into the desk</li><li>Candlestick charts, 1D to 1Y</li><li>tUSD faucet and portfolio</li><li>Stale quotes refused on chain</li></ul></div>
     <div class="panel"><span class="when now">Live now</span><h3>Earn</h3><ul>
-      <li>Provide tUSD to the desk pool</li><li>Earn every trading fee, pro-rata</li><li>Withdraw any time</li><li>Share-based accounting</li></ul></div>
+      <li>Provide tUSD to the desk pool</li><li>Earn every trading fee, pro-rata</li><li>Withdraw what the reserve does not back</li><li>Share-based accounting</li></ul></div>
     <div class="panel"><span class="when">Next</span><h3>Mainnet</h3><ul>
-      <li>Move to Gno mainnet</li><li>Independent price sources</li><li>Pool that shares trading risk</li></ul></div>
+      <li>Move to Gno mainnet</li><li>More independent price updaters</li><li>Pool that shares trading risk</li></ul></div>
   </div>
 </section>
 

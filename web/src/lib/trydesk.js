@@ -1,4 +1,4 @@
-import { wallet, onWallet, readPerps, orderStatus, gnowebUrl, symbolOf } from './chain.js';
+import { wallet, onWallet, readPerps, orderStatus, refundReason, gnowebUrl, symbolOf } from './chain.js';
 import { money, esc } from './format.js';
 
 const STORE = 'lastcall.try';
@@ -54,7 +54,7 @@ export async function mountTry(root, getTicker) {
       const status = await orderStatus(trade.order);
       const pid = status.match(/^filled:(\d+)$/)?.[1];
       if (pid) { trade = { ...trade, id: Number(pid), seenAt: Date.now() }; keep(trade); }
-      else if (status.startsWith('refunded')) { error = `The price moved past the order's 2% band before it filled, so nothing was spent.`; trade = null; keep(null); }
+      else if (status.startsWith('refunded')) { error = `The order was refunded, nothing was spent: ${refundReason(status) || 'it was cancelled'}.`; trade = null; keep(null); }
       else if (status === 'unknown' && Date.now() - (trade.seenAt ?? 0) > SETTLE_MS) { trade = null; keep(null); }
       render();
       if (!trade?.id) return;

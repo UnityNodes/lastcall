@@ -57,7 +57,7 @@ nav.main a:hover{color:var(--ink)}
 
 /* body grid */
 .body{display:grid;grid-template-columns:minmax(0,1fr) 384px;min-height:0}
-.left{display:grid;grid-template-rows:auto minmax(0,1fr) 248px;min-height:0;min-width:0;overflow:hidden;border-right:1px solid var(--line)}
+.left{display:grid;grid-template-rows:minmax(0,1fr);grid-auto-rows:auto;min-height:0;min-width:0;overflow:hidden;border-right:1px solid var(--line)}
 .left>*,.stage,#chartv,#chainv,.bottom{min-width:0}
 .right{display:block;min-height:0;min-width:0;overflow:auto;position:relative;z-index:2;background:var(--bg)}
 
@@ -76,7 +76,7 @@ nav.main a:hover{color:var(--ink)}
 .chainwrap{overflow:auto;flex:1;min-height:0}
 
 /* bottom panel */
-.bottom{border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.bottom{border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0;max-height:248px}
 .btabs{display:flex;gap:18px;padding:0 12px;border-bottom:1px solid var(--line);height:38px;align-items:stretch}
 .btabs button{color:var(--ink-2);font-weight:600;border-bottom:2px solid transparent;padding-top:2px}
 .btabs button.on{color:var(--ink);border-bottom-color:var(--accent)}

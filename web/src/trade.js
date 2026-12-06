@@ -3,12 +3,13 @@
 // Every read/write is a real on-chain call through chain.js.
 import {
   MARKETS, markets, balanceUSD, stockBalance, reserveUSD, positions,
-  quote, buy, sell, marketOpen, avgEntry, ordersOf, BAND, wallet, onWallet, gnowebUrl, niceError,
+  quote, buy, sell, marketOpen, avgEntry, readOrders, knownTicker, BAND, wallet, onWallet, gnowebUrl, niceError,
 } from './lib/chain.js';
 import { runLastCall, lastCallPassed } from './lib/lastcall.js';
 import { mountHeader, toast, openConnect } from './lib/header.js';
 import { esc } from './lib/format.js';
 import { mountChart } from './lib/deskchart.js';
+import { watchRefunds } from './lib/settle.js';
 
 mountHeader('Spot');
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
@@ -20,7 +21,7 @@ const MAXQ = 10000;  // desk max per trade
 
 const st = {
   mkts: [],
-  tk: (qs.get('m') || 'NVDA').toUpperCase(),
+  tk: knownTicker(qs.get('m')),
   side: qs.get('side') === 'sell' ? 'sell' : 'buy',
   size: 1,
   unit: 'shares',   // 'shares' | 'usd' — how the Size field is entered
@@ -40,6 +41,7 @@ const sym = () => mk().symbol;
 const money = (x) => (x == null || isNaN(x) ? '—' : '$' + Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const shr = (x) => (x == null ? '—' : Number(x).toLocaleString('en-US', { maximumFractionDigits: 3 }));
 const refNow = () => mk().ref;
+const refunds = watchRefunds((o, why) => toast(`Your ${o.kind} of ${shr(o.shares)} ${o.symbol} was refunded: ${why}`, 'err'));
 // String shown in the Size field for the current unit: shares verbatim, or shares×reference as tUSD.
 const fieldStr = () => { if (st.unit === 'usd') { const r = refNow(); return r ? (st.size * r).toFixed(2) : ''; } return String(st.size); };
 
@@ -72,10 +74,11 @@ async function loadAccount() {
     const [cash, pos, ords, ...bals] = await Promise.all([
       balanceUSD(wallet.address),
       positions(wallet.address),
-      ordersOf(wallet.address),
+      readOrders(wallet.address),
       ...MARKETS.map((m) => stockBalance(m.ticker, wallet.address)),
     ]);
     st.cash = cash; st.positions = pos; st.pending = ords.filter((o) => o.kind === 'buy' || o.kind === 'sell');
+    refunds(wallet.address, st.pending);
     st.shares = Object.fromEntries(MARKETS.map((m, i) => [m.ticker, bals[i]]));
   }
   renderBar(); renderMarkets(); renderBottom(); renderTicket();
@@ -92,6 +95,7 @@ function renderBar() {
   $('#mhold').textContent = wallet.address ? `${shr(st.shares[st.tk] || 0)} ${sym()}` : '—';
   $('#mcash').textContent = wallet.address ? `${money(st.cash)}` : '—';
   $('#mreserve').textContent = money(st.reserve);
+  const desk = $('#deskSt'); if (desk) desk.innerHTML = m.lastCallAt && !lastCallPassed(m.lastCallAt) ? '<span class="dot"></span>quoting' : '<span class="neg">last call passed</span>';
   const msEl = $('#mState'); if (msEl) msEl.innerHTML = st.open ? '<b class="pos">Open</b>' : '<b class="neg">Closed</b>';
   $('#tname').textContent = `${m.name} · ${sym()}`;
   $('#tmark').textContent = money(m.ref);
@@ -190,10 +194,10 @@ function renderTicket() {
   $('#rows').innerHTML = rows.map(([cl, k, v]) => `<div class="r ${cl}"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
   const waiting = st.pending.length ? `<div class="warnbox"><i>i</i><span>${st.pending.length === 1 ? 'One order is' : `${st.pending.length} orders are`} waiting for the next price.</span></div>` : '';
   $('#notes').innerHTML = waiting + (st.side === 'sell'
-    ? `<div class="warnbox"><i>i</i><span>The order fills on the next desk price, so nobody trades on a price they already know. Your ${sym()} are held until then; if the price falls more than ${BAND * 100}% they come back.</span></div>`
+    ? `<div class="warnbox"><i>i</i><span>The order fills on the next desk price, so nobody trades on a price they already know. Your ${esc(sym())} are held until then; if the price falls more than ${BAND * 100}% they come back.</span></div>`
     : `<div class="warnbox"><i>i</i><span>The order fills on the next desk price, so nobody trades on a price they already know. tUSD for up to ${BAND * 100}% above the price now is held and the rest comes back when it fills.</span></div>`);
   $('#qline').innerHTML = st.quoting ? '<span>getting desk price…</span><span>Desk price</span>'
-    : q != null ? '<span>exact desk price</span><span>Desk price</span>' : '<span>estimate · get firm price</span><span>Desk price</span>';
+    : q != null ? '<span>at the price now; fills on the next one</span><span>Desk price</span>' : '<span>estimate at the price now</span><span>Desk price</span>';
   setCta();
 }
 
@@ -265,8 +269,8 @@ function renderInfo() {
   const m = mk();
   const rows = [
     ['Underlying', `${sym()} · synthetic test token`],
-    ['Reference', `${m.ticker} stock price (desk-set)`],
-    ['Settlement', 'spot · instant mint / burn'],
+    ['Reference', `${m.ticker} stock price, median of the price updaters`],
+    ['Settlement', `mint / burn on the next price, within ${BAND * 100}%`],
     ['Counterparty', 'the LastCall desk'],
     ['Payouts', 'tUSD desk reserve'],
     ['Fee', '0.30% each side, included'],
