@@ -20,9 +20,17 @@ func reset() {
 		usdLedger.Burn(deskAddr, held)
 	}
 	spotCost = map[costKey]int64{}
+	for _, tk := range tickers {
+		for _, a := range append(madeTraders, admin) {
+			if held := StockBalance(tk, a); held > 0 {
+				stocks[tk].ledger.Burn(a, held)
+			}
+		}
+	}
 	oiLong, oiShort, acctOI = map[string]int64{}, map[string]int64{}, map[string]int64{}
 	skewSnap, snapSeq, ownFlow = map[string][2]int64{}, map[string]int64{}, map[string][2]int64{}
-	prices = map[string]Price{}
+	prices, prevAt = map[string]Price{}, map[string]int64{}
+	books, sellSize = map[string]*book{}, map[string]int64{}
 	submitted = map[string]map[address]Price{}
 	openVotes = map[address]bool{}
 	updaters, quorum = []address{admin}, 1
@@ -31,6 +39,7 @@ func reset() {
 }
 
 func quote(ticker string, value int64) {
+	prevAt[ticker] = prices[ticker].ObservedAt
 	prices[ticker] = Price{Value: value, ObservedAt: time.Now().Unix()}
 }
 
@@ -57,8 +66,11 @@ func keeper(name string) address {
 	return k
 }
 
+var madeTraders []address
+
 func trader(t *testing.T, name string, usdAmt int64) address {
 	a := testutils.TestAddress(name)
+	madeTraders = append(madeTraders, a)
 	if err := usdLedger.Mint(a, usdAmt); err != nil {
 		t.Fatal(err.Error())
 	}

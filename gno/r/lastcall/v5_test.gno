@@ -171,7 +171,7 @@ func TestOneAccountCannotTakeTheWholeOpenInterest(cur realm, t *testing.T) {
 	openFilled(v, "NVDA", true, 1_000000, 50_000000, 100_000000)
 }
 
-func TestCloseWaitsWhenAnLPEmptiesThePool(cur realm, t *testing.T) {
+func TestAnLPCannotEmptyThePoolUnderAWinner(cur realm, t *testing.T) {
 	reset()
 	quote("NVDA", 100_000000)
 	usdLedger.Mint(deskAddr, 1000_000000)
@@ -185,12 +185,13 @@ func TestCloseWaitsWhenAnLPEmptiesThePool(cur realm, t *testing.T) {
 	owed, _, _, _ := sliceSettle(mustPerp(pos), mustPerp(pos).size, 120_000000, time.Now().Unix())
 	next("NVDA", 120_000000)
 	testing.SetRealm(testing.NewUserRealm(lp))
-	PoolWithdraw(cross(cur), shares, 0)
-	uassert.AbortsContains(t, cur, "in full", func() { FillClose(cross(cur), pos) })
-	if got := BalanceUSD(w); got >= owed {
-		t.Fatalf("paid %d before the reserve could cover %d", got, owed)
+	if got := PoolWithdraw(cross(cur), shares, 0); got >= 20000_000000 {
+		t.Fatalf("the LP was paid its whole book %d while a winner was owed", got)
 	}
-	uassert.Equal(t, closingSize(mustPerp(pos)), mustPerp(pos).size)
+	FillClose(cross(cur), pos)
+	if got := BalanceUSD(w); got < owed {
+		t.Fatalf("the winner got %d of %d", got, owed)
+	}
 }
 
 func TestDeleverRoundingKeepsAHealthyPosition(cur realm, t *testing.T) {

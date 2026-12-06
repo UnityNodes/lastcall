@@ -12,8 +12,9 @@ package lastcall
 // right after each price, and anyone else may.
 //
 // A market order, buy or sell accepts a price up to marketBandBps worse than the
-// one it saw. If the next price is past that, or no new price comes within
-// orderTTL, it is refunded in full. A limit waits until its price is reached and
+// one it saw. If the next price is past that, if it is not filled before a later
+// price replaces it, or if no new price comes within orderTTL, it is refunded in
+// full, so no one can wait for a better price than the next one. A limit waits until its price is reached and
 // can be cancelled, except while it is fillable.
 
 import (
@@ -172,6 +173,7 @@ func Sell(cur realm, ticker string, stockAmount int64) uint64 {
 	}
 	basis := costOf(owner, ticker)
 	reduceCost(owner, ticker, stockAmount, held)
+	sellSize[ticker] += stockAmount
 	return queue(&order{owner: owner, kind: "sell", ticker: ticker, size: stockAmount, limit: bandPrice(mark, false), basis: basis - costOf(owner, ticker)})
 }
 
@@ -194,8 +196,8 @@ func CancelOrder(cur realm, id uint64) {
 // --- filling ---
 
 // FillOrder executes an order on the first price observed after it was placed,
-// or refunds a market order, buy or sell that the price moved past or that
-// waited longer than orderTTL. Permissionless. Returns the new position id for
+// or refunds a market order, buy or sell that the price moved past, that a later
+// price found unfilled, or that waited longer than orderTTL. Permissionless. Returns the new position id for
 // a perp order that filled, otherwise 0.
 func FillOrder(cur realm, id uint64) uint64 { return fillOrder(id) }
 
@@ -203,6 +205,10 @@ func fillOrder(id uint64) uint64 {
 	o := mustOrder(id)
 	if o.kind != "limit" && time.Now().Unix()-o.placedAt > orderTTL {
 		refund(o, "expired")
+		return 0
+	}
+	if o.kind != "limit" && missedNextPrice(o.ticker, o.placedAt) {
+		refund(o, "missed the next price")
 		return 0
 	}
 	if !pricedAfterRequest(o.ticker, o.placedAt) {
@@ -385,6 +391,9 @@ func refund(o *order, reason string) {
 }
 
 func done(o *order, result string) {
+	if o.kind == "sell" {
+		sellSize[o.ticker] -= o.size
+	}
 	dropItem(orders, ownerOrders, o.owner, o.id)
 	results.Set(idKey(o.id), result)
 }
@@ -422,7 +431,7 @@ func ReadyOrders(offset, count int) string {
 	now := time.Now().Unix()
 	eachPage(orders, offset, count, func(item any) {
 		o := item.(*order)
-		expired := o.kind != "limit" && now-o.placedAt > orderTTL
+		expired := o.kind != "limit" && (now-o.placedAt > orderTTL || missedNextPrice(o.ticker, o.placedAt))
 		ready := pricedAfterRequest(o.ticker, o.placedAt) && IsFresh(o.ticker)
 		if o.kind == "limit" {
 			ready = fillable(o)

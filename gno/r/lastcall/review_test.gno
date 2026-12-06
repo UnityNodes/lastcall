@@ -255,11 +255,14 @@ func TestStopWaitsUntilTheReserveCanPayIt(cur realm, t *testing.T) {
 	next("NVDA", 150_000000)
 	testing.SetRealm(testing.NewUserRealm(lp))
 	PoolWithdraw(cross(cur), shares, 0)
+	if !payable(mustPerp(pos), mustPerp(pos).size, 150_000000) {
+		t.Fatal("the LP left with the winner's profit")
+	}
+	free := freeReserve()
+	usdLedger.Burn(deskAddr, free)
 	testing.SetRealm(testing.NewUserRealm(stranger))
 	uassert.AbortsContains(t, cur, "in full", func() { TriggerStop(cross(cur), pos) })
-	testing.SetRealm(testing.NewUserRealm(lp))
-	PoolDeposit(cross(cur), 1000_000000)
-	testing.SetRealm(testing.NewUserRealm(stranger))
+	usdLedger.Mint(deskAddr, free)
 	TriggerStop(cross(cur), pos)
 	if got := BalanceUSD(winner); got < 590_000000 {
 		t.Fatalf("winner was not paid in full: %d", got)

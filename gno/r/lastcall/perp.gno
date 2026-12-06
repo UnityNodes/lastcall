@@ -140,6 +140,7 @@ func openPositionCore(owner address, ticker string, isLong bool, size, margin, p
 	lock(margin)
 	emitPerpOpen(p, fee)
 	addOI(owner, ticker, isLong, p.oi)
+	bookAdd(p, p.size, p.oi)
 	return id
 }
 
@@ -167,7 +168,7 @@ func requestClose(owner address, id uint64, size int64) {
 	if size > 0 && size < p.size && p.size-size < minTradeUnits {
 		panic("desk: that would leave less than 0.001 share open; close all of it")
 	}
-	if p.closeAt > 0 && time.Now().Unix()-p.closeAt <= orderTTL {
+	if closeLive(p) {
 		panic("desk: a close is already waiting for the next price")
 	}
 	if size == p.size {
@@ -177,8 +178,12 @@ func requestClose(owner address, id uint64, size int64) {
 	emitPerp("CloseRequest", p, "size", num(closingSize(p)))
 }
 
+func closeLive(p *perp) bool {
+	return p.closeAt > 0 && time.Now().Unix()-p.closeAt <= orderTTL && !missedNextPrice(p.ticker, p.closeAt)
+}
+
 func closingSize(p *perp) int64 {
-	if p.closeAt == 0 {
+	if !closeLive(p) {
 		return 0
 	}
 	if p.closeSize == 0 || p.size-p.closeSize < minTradeUnits {
@@ -188,7 +193,8 @@ func closingSize(p *perp) int64 {
 }
 
 // FillClose closes a requested position on the first price observed after the
-// request, or drops a request that waited longer than orderTTL. Permissionless.
+// request, or drops a request that waited longer than orderTTL or that a later
+// price found unfilled. Permissionless.
 func FillClose(cur realm, id uint64) { fillClose(id) }
 
 func fillClose(id uint64) {
@@ -197,8 +203,11 @@ func fillClose(id uint64) {
 		panic("desk: no close requested")
 	}
 	if time.Now().Unix()-p.closeAt > orderTTL {
-		p.closeSize, p.closeAt = 0, 0
-		emitPerp("CloseExpire", p)
+		dropClose(p, "expired")
+		return
+	}
+	if missedNextPrice(p.ticker, p.closeAt) {
+		dropClose(p, "missed the next price")
 		return
 	}
 	if !pricedAfterRequest(p.ticker, p.closeAt) {
@@ -215,6 +224,11 @@ func fillClose(id uint64) {
 		return
 	}
 	closePortion(p, size, mark, "partial")
+}
+
+func dropClose(p *perp, reason string) {
+	p.closeSize, p.closeAt = 0, 0
+	emitPerp("CloseExpire", p, "reason", reason)
 }
 
 // Liquidate closes an underwater position. Permissionless: anyone (the desk's
@@ -298,7 +312,9 @@ func closePortion(p *perp, sz int64, mark int64, kind string) {
 		}
 	}
 	accrueFee(collectedFee(p, sz, mark, marginSlice, fee+hold)) // only what the margin covered
-	subOI(p.owner, p.ticker, p.isLong, takeOI(p, sz))
+	slice := takeOI(p, sz)
+	subOI(p.owner, p.ticker, p.isLong, slice)
+	bookSub(p, sz, slice)
 	emitPerpClose(p, kind, sz, mark, payout)
 	if sz == p.size {
 		dropItem(perps, ownerPerps, p.owner, p.id)
@@ -374,7 +390,7 @@ func ReadyCloses(offset, count int) string {
 		if p.closeAt == 0 {
 			return
 		}
-		if now-p.closeAt > orderTTL {
+		if now-p.closeAt > orderTTL || missedNextPrice(p.ticker, p.closeAt) {
 			out = joinRow(out, ufmt.Sprintf("%d", p.id))
 			return
 		}

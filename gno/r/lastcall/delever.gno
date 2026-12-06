@@ -94,10 +94,15 @@ func cutToMargin(p *perp, sz, mark int64) {
 	}
 	lock(payout)
 	accrueFee(collectedFee(p, sz, mark, marginSlice, fee+hold))
-	subOI(p.owner, p.ticker, p.isLong, takeOI(p, sz))
+	slice := takeOI(p, sz)
+	subOI(p.owner, p.ticker, p.isLong, slice)
+	bookSub(p, sz, slice)
 	emitPerpClose(p, "delever", sz, mark, payout)
 	p.size -= sz
 	p.margin = p.margin - marginSlice + payout
+	if p.closeAt > 0 && p.closeSize > 0 {
+		dropClose(p, "cut")
+	}
 }
 
 // Overleveraged lists, within one page of open positions, the ids Delever would

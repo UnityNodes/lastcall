@@ -43,6 +43,7 @@ var (
 	updaters   []address
 	quorum     = 1
 	prices     = map[string]Price{}
+	prevAt     = map[string]int64{}
 	submitted  = map[string]map[address]Price{}
 	openVotes  = map[address]bool{}
 	marketOpen = true
@@ -223,6 +224,7 @@ func aggregate(ticker string) {
 	if len(agreed) < quorum {
 		return
 	}
+	prevAt[ticker] = prices[ticker].ObservedAt
 	prices[ticker] = Price{Value: median(agreed), ObservedAt: oldest}
 	snapSkew(ticker)
 }
@@ -282,6 +284,10 @@ func pricedAfter(ticker string, t int64) bool {
 
 func pricedAfterRequest(ticker string, t int64) bool {
 	return pricedAfter(ticker, t+requestLag)
+}
+
+func missedNextPrice(ticker string, t int64) bool {
+	return prevAt[ticker] > t+requestLag
 }
 
 func pendingQuotes(ticker string, t int64) []int64 {

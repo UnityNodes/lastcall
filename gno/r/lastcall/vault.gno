@@ -15,10 +15,13 @@ package lastcall
 // poolAssets over a day while shares stay fixed, so each share is worth more over
 // time and depositing just before a fee lands captures none of it. A withdrawal
 // burns shares for their pro-rata slice of poolAssets, paid in tUSD from the part
-// of the reserve that is not locked behind open positions and orders. When that
-// free part is smaller than poolAssets, a withdrawal pays the same slice of the
-// free part instead, and the rest of its claim stays with the depositors who
-// remain, so leaving first is worth no more than leaving last. All amounts are
+// of the reserve that is neither locked behind open positions and orders nor owed
+// to traders at the current price (each open position's profit, the spot shares
+// held and the sales waiting for a price), so an LP cannot leave with money a
+// winning trader is waiting to be paid. When that part is smaller than
+// poolAssets, a withdrawal pays the same slice of it instead, and the rest of its
+// claim stays with the depositors who remain, so leaving first is worth no more
+// than leaving last. All amounts are
 // micro-USD (6 dp), like the rest of the desk.
 
 import (
@@ -87,7 +90,7 @@ func PoolDeposit(cur realm, amount int64) int64 {
 	drip(time.Now().Unix())
 	// A reserve that no longer covers what the pool already claims would hand the
 	// new money to the earlier depositors.
-	if freeReserve() < poolAssets+pendingFees {
+	if lpFree() < poolAssets+pendingFees {
 		panic("pool: under water, deposits are paused")
 	}
 	if err := usdLedger.Transfer(lp, deskAddr, amount); err != nil {
@@ -124,7 +127,7 @@ func PoolWithdraw(cur realm, shares, minAssets int64) int64 {
 	drip(time.Now().Unix())
 	assets := mulDiv(shares, payBase(poolAssets), poolShares)
 	if assets <= 0 {
-		panic("pool: nothing can be withdrawn while open positions hold the whole reserve")
+		panic("pool: nothing can be withdrawn while traders are owed the whole free reserve")
 	}
 	if assets < minAssets {
 		panic("pool: the free reserve pays less than your minimum right now")
@@ -144,9 +147,11 @@ func PoolWithdraw(cur realm, shares, minAssets int64) int64 {
 	return assets
 }
 
+func lpFree() int64 { return freeReserve() - owedToTraders() }
+
 func payBase(total int64) int64 {
-	if free := freeReserve(); free < total {
-		return free
+	if free := lpFree(); free < total {
+		return floorZero(free)
 	}
 	return total
 }

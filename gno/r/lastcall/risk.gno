@@ -102,16 +102,17 @@ func subOI(owner address, ticker string, isLong bool, notional int64) {
 		delete(acctOI, k)
 	}
 	if isLong {
-		oiLong[ticker] -= notional
-		if oiLong[ticker] < 0 {
-			oiLong[ticker] = 0
-		}
+		oiLong[ticker] = floorZero(oiLong[ticker] - notional)
 	} else {
-		oiShort[ticker] -= notional
-		if oiShort[ticker] < 0 {
-			oiShort[ticker] = 0
-		}
+		oiShort[ticker] = floorZero(oiShort[ticker] - notional)
 	}
+}
+
+func floorZero(v int64) int64 {
+	if v < 0 {
+		return 0
+	}
+	return v
 }
 
 // --- admin config ---
