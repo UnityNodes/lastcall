@@ -16,7 +16,7 @@ gnomcp was built from source (`gnoverse/gno-mcp@63d7844`,
 `simulate: tx decode error`.
 
 ```bash
-R=gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v4
+R=gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v5
 GNOMCP_BIN=/path/to/gnomcp node tools/gnomcp/trade.mjs '[
   ["gno_key_generate", {"profile":"testnet"}],
   ["gno_faucet_fund",  {"profile":"testnet"}],
@@ -28,32 +28,34 @@ GNOMCP_BIN=/path/to/gnomcp node tools/gnomcp/trade.mjs '[
 
 `OpenPerp` takes the ticker, long (`true`) or short, the size in millionths of a
 share and the margin in millionths of a tUSD. It returns an order id: the order
-fills on the first desk price observed after it, usually within a minute, which
+fills on the first desk price observed at least 10 s after it, usually within a minute, which
 the keeper does without any further call from the agent. `OrderStatus(<id>)`
 then reads `filled:<position id>` (or `refunded:<reason>` if the price moved more
 than 2% against it). Read the position with `PerpsOf("<address>")` and close it
 with `ClosePerp` and the position id; the close settles on the next price the
 same way. If the quote is older than ten minutes the realm refuses the call.
 While the US market is closed the realm accepts up to 2× (`OIOf("NVDA")` ends
-with the current cap).
+with the current cap, and `AccountOIOf("<address>", "NVDA")` shows what one
+account may still open).
 
-## Recorded run, 2026-12-05 on Onyx (realm v4, a Saturday)
+## Recorded run, 2026-12-06 on Onyx (realm v5, a Sunday)
 
-The agent uses its own key, generated earlier with `gno_key_generate` and funded
-from the agent faucet. It is not a key LastCall uses anywhere else.
+The agent uses its own key, generated with `gno_key_generate` and funded from the
+agent faucet in the same run. It is not a key LastCall uses anywhere else.
 
 | Step | Result |
 |---|---|
-| agent key | `g1rmjyzfq3s8qvusy3m7a3ewsgyjqd70a6n6lwa5` |
+| agent key | `g1usrdwzh7fdz5kkyydkr2xzf4yjajywlzafveyh` |
 | `IsFresh("NVDA")`, `IsMarketOpen()` | `true`, `false` |
-| `gno_call FaucetUSD` | tx `67d00db1942889f93f6d3ea8e0b695dd0b3c13ecb2a48399576b89a51d52621b`, height 1651961 |
-| `gno_call OpenPerp(NVDA, true, 720000, 50000000)` | order 2, tx `637f3a5eca36ca69c4953147ba482420fda85a625ad43bf66d9861acb6e19918`, height 1651962, gas 15013864 |
-| keeper `FillOrder(2)`, 42 s later | tx `bf50d162054aa6137d60ecde77714d0e9bacb6522c4eaa8564f2490e2ee63b0f`, height 1651974 |
+| `gno_call FaucetUSD` | tx `c358f5dcdeb9df8796be94a131df472c6176d2ad9994a935d435a9524322fc78`, height 1661740 |
+| `gno_call OpenPerp(NVDA, true, 720000, 50000000)` | order 2, tx `a0ea2a7dcedf869aad63bcbf6c0c67110c2a1612ea6a4d1d2a74ee99fb75897a`, height 1661741, gas 15488024 |
+| keeper `FillOrder(2)`, 36 s later | tx `a0cb3c2c056b64cc2f1dabb14907ce8d2a4006db74a78c156ecfcee77794326c`, height 1661751 |
 | `OrderStatus(2)` | `filled:2` |
-| `PerpsOf` | `2,NVDA,L,720000,138720000,50000000,138720000,0,76220000,0,0,0` |
-| `gno_call ClosePerp(2)` | tx `cb112c515072bdb89c5def72e46d409e9b377ef0ee33a04805b46bf92dadbb85`, height 1651977 |
-| keeper `FillClose(2)`, 16 s later | tx `a5661924c983e7d97d5ed9b52702857cb5e0f06b3b1aa480269e09585014d4d2`, height 1651983 |
+| `PerpsOf` | `2,NVDA,L,720000,138720000,50000000,138720000,0,76220009,0,0,0` |
+| `gno_call ClosePerp(2)` | tx `aaf82e0e4e47f7631cab2cc8ae6f79e57dd0d7f51b72fe711f631049710b7ad0`, height 1661758 |
+| keeper `FillClose(2)`, 47 s later | tx `4fc50764fb35bbc7073f2f7e43991a74bfd02e50717948c1b84aa1b0561852de`, height 1661772 |
 | `PerpsOf` | empty |
+| `AccountOIOf(agent, "NVDA")` | `0,0,50000000000`: no open interest, a $50,000 cap per side |
 | `gno_call OpenPerp(NVDA, true, 2200000, 100000000)`, about 3× | refused in simulation: `desk: over this market's max leverage` |
 
 The agent's own calls emitted `OrderPlace` and `CloseRequest`; the keeper's fills
