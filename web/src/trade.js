@@ -85,7 +85,7 @@ async function loadAccount() {
   loadAvg();
 }
 async function loadReserve() { st.reserve = await reserveUSD().catch(() => null); renderBar(); }
-async function loadMarket() { st.open = await marketOpen().catch(() => st.open); renderBar(); }
+async function loadMarket() { const was = st.open; st.open = await marketOpen().catch(() => st.open); renderBar(); if (st.open !== was) renderTicket(); }
 
 /* ---------------- market bar ---------------- */
 function renderBar() {
@@ -193,7 +193,8 @@ function renderTicket() {
   ];
   $('#rows').innerHTML = rows.map(([cl, k, v]) => `<div class="r ${cl}"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
   const waiting = st.pending.length ? `<div class="warnbox"><i>i</i><span>${st.pending.length === 1 ? 'One order is' : `${st.pending.length} orders are`} waiting for the next price.</span></div>` : '';
-  $('#notes').innerHTML = waiting + (st.side === 'sell'
+  const closed = st.open === false ? '<div class="warnbox"><i>!</i><span>US market closed: spot buys and sells wait for the US open, because everyone already knows the closing price. <a href="/perps">Perps</a> keep trading at up to 2× until then.</span></div>' : '';
+  $('#notes').innerHTML = closed + waiting + (st.side === 'sell'
     ? `<div class="warnbox"><i>i</i><span>The order fills on the next desk price, so nobody trades on a price they already know. Your ${esc(sym())} are held until then; if the price falls more than ${BAND * 100}% they come back.</span></div>`
     : `<div class="warnbox"><i>i</i><span>The order fills on the next desk price, so nobody trades on a price they already know. tUSD for up to ${BAND * 100}% above the price now is held and the rest comes back when it fills.</span></div>`);
   $('#qline').innerHTML = st.quoting ? '<span>getting desk price…</span><span>Desk price</span>'
@@ -205,11 +206,11 @@ function setCta(label, lock) {
   const cta = $('#cta');
   cta.className = 'cta' + (lock ? ' locked' : '');
   if (label) { cta.textContent = label; cta.disabled = !!lock; return; }
+  if (st.open === false) { cta.textContent = 'Market closed: spot trades in US hours'; cta.disabled = true; return; }
   if (!wallet.address) { cta.textContent = 'Connect wallet'; cta.disabled = false; return; }
   const m = mk();
   if (!m.ref) { cta.textContent = 'No price for this market'; cta.disabled = true; return; }
   if (lastCallPassed(m.lastCallAt)) { cta.textContent = 'Last call has passed'; cta.disabled = true; return; }
-  if (st.open === false) { cta.textContent = 'Market closed: spot trades in US hours'; cta.disabled = true; return; }
   if (!(st.size >= MIN)) { cta.textContent = `Min ${MIN} ${sym()}`; cta.disabled = true; return; }
   if (st.size > MAXQ) { cta.textContent = `Max ${MAXQ} per trade`; cta.disabled = true; return; }
   if (st.side === 'sell' && st.size > (st.shares[st.tk] || 0) + 1e-9) { cta.textContent = st.pending.some((o) => o.kind === 'buy' && o.ticker === st.tk) ? `Not enough ${sym()} until your buy fills` : `Not enough ${sym()}`; cta.disabled = true; return; }

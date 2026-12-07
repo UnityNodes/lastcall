@@ -5,7 +5,16 @@
 <script>(function(){try{var t=localStorage.getItem('lastcall.theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LastCall — stock tokens on Gno</title>
-<meta name="description" content="Buy and sell synthetic stock tokens on Gno. The desk is your counterparty while its price feed is live.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="LastCall">
+<meta property="og:title" content="LastCall — stock tokens on Gno">
+<meta property="og:description" content="US-stock tokens and perps on Gno.land testnet. Every order fills on the next price, and the desk halts on a price ten minutes old.">
+<meta property="og:url" content="https://lastcall.unitynodes.com/">
+<meta property="og:image" content="https://lastcall.unitynodes.com/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="description" content="US-stock tokens and perps on Gno.land testnet. Every order fills on the next price, and the desk halts on a price ten minutes old.">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <link rel="icon" href="/logo-128.png" type="image/png">
 <link rel="stylesheet" href="/src/theme.css">
@@ -222,8 +231,8 @@ html,body{overflow-x:clip}
 <main>
 <section class="hero wrap" data-shape="0" data-side="1" aria-labelledby="h1">
   <div>
-    <h1 id="h1">Buy the stock.<br>Sell it <span class="acc">anytime</span></h1>
-    <p class="sub">Synthetic stock tokens on Gno — the desk quotes every market while its price feed is live</p>
+    <h1 id="h1">Trade the stock.<br>On the <span class="acc">next price</span></h1>
+    <p class="sub">US-stock tokens and perps on Gno. Spot and up to 10× while the US market is open, perps at 2× while it is closed, and nothing fills on a price you could already see</p>
     <div class="cta"><a class="btn btn-acc" href="/perps#try">Try without a wallet</a><a class="btn btn-dark" href="/spot">Open Spot</a><a class="btn btn-dark" href="/faucet">Get test funds</a></div>
   </div>
 </section>
@@ -235,7 +244,7 @@ html,body{overflow-x:clip}
       <p class="recv">1 sNVDA · buy from the desk<span class="amt" id="heroPx">—<small>tUSD</small></span></p>
       <div class="outs">
         <div><b>In your wallet</b>1 sNVDA, a GRC20 token that tracks NVDA</div>
-        <div><b>Sell any time</b>Back to the desk for tUSD on the next price</div>
+        <div><b>Sell in US hours</b>Back to the desk for tUSD on the next price</div>
       </div>
       <p class="warn">The token's value follows the NVDA reference price. 0.30% fee each side.</p>
     </div>
@@ -280,7 +289,7 @@ html,body{overflow-x:clip}
         <li>Payouts<span>from the desk tUSD reserve</span></li>
         <li>Reads<span>straight from the Onyx RPC</span></li></ul></div>
       <div class="panel desk rv"><h3><i></i>The LastCall desk</h3><ul>
-        <li>Price<span>the median of two independent price updaters</span></li>
+        <li>Price<span>the median of two price updaters on separate keys and sources</span></li>
         <li>Counterparty<span>the desk, only on a live quote</span></li>
         <li>Fee<span>0.30% each side</span></li></ul></div>
     </div>
@@ -302,9 +311,9 @@ html,body{overflow-x:clip}
     <div class="panel"><span class="when now">Live now</span><h3>Live prices</h3><ul>
       <li>Live price feed into the desk</li><li>Candlestick charts, 1D to 1Y</li><li>tUSD faucet and portfolio</li><li>Stale quotes refused on chain</li></ul></div>
     <div class="panel"><span class="when now">Live now</span><h3>Earn</h3><ul>
-      <li>Provide tUSD to the desk pool</li><li>Earn every trading fee, pro-rata</li><li>Withdraw what the reserve does not back</li><li>Share-based accounting</li></ul></div>
+      <li>Provide tUSD to the desk pool</li><li>Earn every trading and borrow fee, pro-rata</li><li>Withdraw what the reserve does not back</li><li>Share-based accounting</li></ul></div>
     <div class="panel"><span class="when">Next</span><h3>Mainnet</h3><ul>
-      <li>Move to Gno mainnet</li><li>More independent price updaters</li><li>Pool that shares trading risk</li></ul></div>
+      <li>Move to Gno mainnet</li><li>Price updaters run by other teams</li><li>Pool that shares trading risk</li></ul></div>
   </div>
 </section>
 
@@ -314,7 +323,7 @@ html,body{overflow-x:clip}
 <footer>
   <div class="wrap">
     <div class="row">
-      <div class="links"><a href="/docs">Docs</a><a href="https://onyx.testnets.gno.land" rel="noopener">Explorer</a><a href="/docs#terms">Terms</a></div>
+      <div class="links"><a href="/docs">Docs</a><a href="https://onyx.testnets.gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10" rel="noopener">Realm</a><a href="https://github.com/UnityNodes/lastcall" rel="noopener">GitHub</a><a href="/docs#terms">Terms</a></div>
       <p class="disc">Synthetic stock markets on the Gno Onyx testnet. Test funds only.</p>
     </div>
     <div class="word" aria-hidden="true">LastCall</div>

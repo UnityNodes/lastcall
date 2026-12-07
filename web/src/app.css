@@ -121,6 +121,7 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:4px 0 2px}
 .r.big .k{color:var(--ink-2);font-weight:600} .r.big .v{font-size:15px;font-weight:600}
 .r .v small{color:var(--ink-3);font-size:11px}
 .warnbox{display:flex;gap:8px;font-size:11.5px;line-height:1.45;color:#7a4a08;background:var(--warn-bg);border:1px solid #f1d2a6;border-radius:7px;padding:8px 9px;margin-bottom:10px}
+.warnbox a{color:inherit;text-decoration:underline}
 .warnbox i{flex:none;width:14px;height:14px;border-radius:3px;background:var(--warn);color:#ffffff;font:600 10px var(--sans);display:grid;place-items:center;font-style:normal;margin-top:1px}
 .cta{width:100%;height:42px;border-radius:8px;background:var(--accent);color:var(--on-accent);font-weight:600;font-size:13.5px;font-variant-numeric:tabular-nums;transition:background .2s}
 .cta:hover{background:var(--accent-hi)}

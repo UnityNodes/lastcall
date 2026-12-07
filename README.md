@@ -1,6 +1,6 @@
 # LastCall: a synthetic stock desk on Gno.land
 
-Practise trading US stocks with up to 10× on Gno.land: test money, two independent price updaters, and every trade fills on the first price observed after you place it.
+Practise trading US stocks with up to 10× on Gno.land: test money, two price updaters on separate keys and sources, and every trade fills on the first price observed after you place it.
 
 Spot, perpetuals, limit orders and a fee pool for five synthetic stocks (sNVDA, sAAPL, sTSLA, sMSFT, sAMZN), settled in a test dollar (tUSD) by one Gno realm on the Onyx testnet.
 
@@ -25,11 +25,26 @@ Everything here is test money. Nothing is a security or grants rights in any com
 2. Open the app, connect Adena, press **Get 10,000** on the Faucet page.
 3. Buy a stock on **Spot**, open a long or short on **Perps**, deposit on **Earn**.
 
-Every market, chart and pool figure is readable without connecting anything; they come straight from the chain. Spot and Perps count down the seconds left before the current quote hits last call. Portfolio lists your past trades from the public Onyx indexer.
+Every market and pool figure is readable without connecting anything and comes straight from the chain; the charts are Yahoo candles the keeper publishes. Spot and Perps count down the seconds left before the current quote hits last call. Portfolio lists your past trades from the public Onyx indexer.
 
 ## Agents
 
 The realm needs no LastCall code to be traded: an agent with [gnomcp](https://github.com/gnoverse/gno-mcp) can open and close a position with two calls, using its own key. [tools/gnomcp](tools/gnomcp/README.md) has a small client and the transactions of a recorded run on Onyx. Every step emits a chain event with the owner (`OrderPlace`, `OrderFill`, `OrderRefund`, `CloseRequest`, `CloseExpire`, `PerpOpen`, `PerpClose`, `MarginAdd`, `Buy`, `Sell`, `PoolDeposit`, `PoolWithdraw`), so an agent or indexer can rebuild any account's history.
+
+## How it fits together
+
+```
+ Yahoo ─┐                                       ┌─ Adena wallet ── you
+ Nasdaq ┴─► keeper (Yahoo first) ─┐  SetPrices  │       │ orders, closes, margin
+            quoter (Nasdaq first) ┴──────────► realm lastcall/v10 on Onyx
+                │  ▲      keeper: FillOrders,  │  ▲   (quorum 2 of 2, halts on a
+                │  │      FillCloses, stops,   │  │    price 10 min old)
+                │  └─ indexer: new request? ───┘  │
+                └─► candles.json ─► web app ──────┘ reads RPC + indexer
+                                      └─► /api/try demo wallet (signs one $100 2× perp)
+```
+
+Every rule that moves value (price quorum, next-price fills, caps, cuts, halts) lives in the realm. The bots only quote and fill what the realm says is ready; the web app only reads and asks the wallet to sign.
 
 ## What the desk does
 
@@ -54,7 +69,7 @@ All amounts are `int64` micro-units (6 decimals). Every multiply-then-divide goe
 
 ## Trust model and limits
 
-- **Prices come from two updaters, not one.** Each has its own key and its own primary source: the keeper quotes Yahoo checked against Nasdaq, the quoter Nasdaq checked against Yahoo, and neither pushes a quote its second source contradicts by more than 2%. The realm forms a price only when a quorum of updaters (2 of 2 on Onyx, up to 7 supported) have quoted after the last price, and takes the median of the quotes within 1% of each other. One updater can delay a price but cannot set one alone; paired with an honest quote it can shift the median by at most the 1% band, and it cannot wait to see several honest quotes and pick one, because the realm keeps an updater's first pending quote and ignores newer ones until a price forms. One updater cannot open or close the market alone either. Updater keys can set prices and vote on market hours; they cannot move funds or change roles. The admin adds and removes updaters and sets the quorum.
+- **Prices come from two updaters, not one.** Each has its own key and its own primary source: the keeper quotes Yahoo checked against Nasdaq, the quoter Nasdaq checked against Yahoo, and neither pushes a quote its second source contradicts by more than 2% (5% while the market is closed). The realm forms a price only when a quorum of updaters (2 of 2 on Onyx, up to 7 supported) have quoted after the last price, and takes the median of the quotes within 1% of that median (with two keys they can sit up to 2% apart). One updater can delay a price but cannot set one alone; paired with an honest quote it can shift the median by at most the 1% band, and it cannot wait to see several honest quotes and pick one, because the realm keeps an updater's first pending quote and ignores newer ones for two minutes. One updater cannot open or close the market alone either. Updater keys can set prices and vote on market hours; they cannot move funds or change roles. The admin adds and removes updaters and sets the quorum.
 - **No trade fills on a price its sender could see.** Every buy, sell, perp order, close and stop waits for a price whose every input was observed at least 10 s after the request, so a quote already sent but not yet in a block cannot fill it; a quote stamped ahead of the block time is lowered to it. What remains is the source's own delay: someone with a faster feed than Yahoo and Nasdaq knows the next desk price a few seconds early. A limit cannot be cancelled while a pending quote would fill it. A real-money version would still need a spread.
 - **The ten minutes measure the updaters, not the market.** Outside US hours the sources return the last close; small perps keep trading on it at up to 2× and spot waits for the open. Updaters quote every 60 s while the market is open and every 480 s while it is closed, and never more than 480 s after the desk price. Both updaters schedule from that one on-chain stamp rather than from their own clocks, so an early quote or a slow cycle cannot pull them apart, and a pair still lands inside the 600 s limit, and within about 45 s when the indexer shows a new order or close request (at most 20 extra quotes an hour), so a trade does not wait for the slow cadence.
 - **Gap risk is capped at 2×.** With isolated margin and no funding, an equal long and short held in two accounts would gain from a large gap between the close and the next open: the losing side stops at its margin while the winner is paid. While the market is closed every position above 2× is cut to 2× on a price observed after the close (or its owner adds margin), and a limit above 2× fills only on a price observed after the open, so a gap must exceed 50% before either side of a pair runs out of margin. A trader who reads weekend news cannot load up on the known close either: perps opened while the market is closed are capped at $25,000 per side of a market, so a 10% gap costs the pool at most about $2,500 per market, and a position that rode into the close cannot leave on that close. One account cannot hold both sides of a market, and each account may hold at most a fifth of a side's open interest, which bounds how much a pair split across accounts can stake on a gap. A real-money desk would still want net exposure limits or funding.
@@ -62,7 +77,7 @@ All amounts are `int64` micro-units (6 decimals). Every multiply-then-divide goe
 - **If the free reserve runs short**, a close, take-profit or closed-market cut waits until the reserve can pay it in full (a close request lapses after 15 minutes and the position stays open), and a spot sale is refunded.
 - **No bank run on the pool, and no run ahead of a winner.** A withdrawal is paid only from the reserve left after what traders are owed at the current price (the profit of each open position, the value of the spot shares held and the sales waiting for a price), so an LP cannot leave with a winner's profit. While that is smaller than the pool, a withdrawal pays its shares' slice of it rather than of the pool, so leaving first pays no more than leaving last; what an early leaver leaves behind stays with the depositors who wait. `PoolWithdraw` takes a minimum payout so the haircut is never a surprise.
 - **Fill order does not change entries.** Skew impact is priced on the open interest as it stood when the fill's price formed, plus what the same account opened on that side since, so the order in which a block fills different accounts' orders changes no one's entry and splitting one order into many does not avoid the impact. Splitting across accounts still does, within the per-account cap.
-- **Storage deposits go to whoever frees the storage.** Opening a position locks about 0.55 GNOT of the owner's storage deposit; if someone else closes it through a stop or liquidation, Gno refunds that deposit to the caller.
+- **Storage deposits go to whoever frees the storage.** Placing an order locks about 0.54 GNOT of the owner's storage deposit. The keeper fills the open and the close, so Gno refunds the freed storage to the keeper, as it would to anyone who fills, stops or liquidates.
 - **The tUSD faucet is unlimited** by design on testnet.
 
 ## Layout
@@ -106,7 +121,7 @@ gno test -C gno/r/lastcall .
 Keeper, demo wallet and countdown:
 
 ```bash
-node --test bot/*.test.mjs web/src/lib/*.test.mjs
+node --test bot/*.test.mjs ops/*.test.mjs web/src/lib/*.test.mjs
 ```
 
 123 contract tests and 63 JavaScript tests. The contract tests include role checks and full caller flows: one updater unable to set or drag the price, an old or future-stamped quote, orders and closes that wait for the next price, a limit that cannot fill on the pre-open price, one updater unable to close the market or pick among honest quotes, a quote inside the 10 s lag, a limit that cannot be cancelled on a visible pending quote, the closed-market cut on a price after the close and a hedged pair that cannot farm a gap after it, one account unable to take the whole open interest, hold both sides or wait on both sides and keep the winner, at most five orders waiting per account, batch fills, cuts, stops and liquidations that skip what is not ready, spot that waits for the open, closed-market perps capped per account and per side and the cap freed by a close, partial close or liquidation, a limit over that cap that can still be cancelled while the market is closed, five accounts unable to load a known close, a position held into the close that leaves only on the first price after the open, a stop set after the close that waits for the open, a long at top leverage that stays within it at its skewed entry, partial closes that leave no dust and open interest that returns to zero, two orders on one price that get the same entry whatever their fill order, an order split in pieces that pays the same impact as one, two LPs who get the same share of a short reserve whoever leaves first, an LP who cannot leave with a winner's profit (even beside a loser on the same side), the money behind spot shares or a sale waiting for its price, a market order, spot buy or close that is refunded or dropped rather than filled on a later, better price, a close request that a cut drops, large deposits and positions that used to wrap, an instant skew round trip that must not profit, liquidation, pool share inflation, fee capture by a last-second deposit and a reserve that cannot cover a winner.
@@ -119,7 +134,7 @@ Set the module path in `gno/r/lastcall/gnomod.toml` to your own address, put you
 UPDATERS=<keeper address>,<quoter address> bash deploy.sh
 ```
 
-`UPDATERS` hands the price role to those keys, sets the quorum to all of them (or `QUORUM`) and removes the deployer as an updater; without it the deployer stays the only one. Rerun it with `SKIP_ADDPKG=1 SKIP_SEED=1` to change the set later. Update `desk` in `web/src/lib/chain.js`; `ops/ship.sh` reads the module path from `gnomod.toml` and hands it to every service. Publishing the realm costs about 27 GNOT, almost all of it storage deposit (100 ugnot a byte); keep 35 GNOT on the deploy key, because when the key cannot pay the deposit Onyx still reports the `addpkg` as a success but stores nothing. A price push uses about 12M gas and is sent with a 16M limit (0.0192 GNOT): roughly 10 GNOT a weekday and 3.5 GNOT a weekend day for each updater (60 s open, 480 s closed), plus one extra push per trade while the market is closed. Trade calls are sent with a 40M gas limit (0.048 GNOT): on a local chain with 160 open positions and 160 limit orders, opening a position used 20M and filling a limit order 26M.
+`UPDATERS` hands the price role to those keys, sets the quorum to all of them (or `QUORUM`) and removes the deployer as an updater; without it the deployer stays the only one. Rerun it with `SKIP_ADDPKG=1 SKIP_SEED=1` to change the set later. Update `desk` in `web/src/lib/chain.js`; `ops/ship.sh` reads the module path from `gnomod.toml` and hands it to every service. Publishing the realm costs about 27 GNOT, almost all of it storage deposit (100 ugnot a byte); keep 35 GNOT on the deploy key, because when the key cannot pay the deposit Onyx still reports the `addpkg` as a success but stores nothing. A price push uses about 12M gas, or 15M for the push that forms the price, and is sent with a 16M limit (0.0192 GNOT): roughly 10 GNOT a weekday and 3.5 GNOT a weekend day for each updater (60 s open, 480 s closed), plus one extra push per trade while the market is closed. Trade calls are sent with a 40M gas limit (0.048 GNOT): on a local chain with 160 open positions and 160 limit orders, opening a position used 20M and filling a limit order 26M.
 
 `ops/ship.sh` expects three keystores, each with its own password, in `~/.config/lastcall` (the folder is `KEYS`): the keeper in `keeper-keys` and `keeper.password`, the quoter in `quoter-keys` and `quoter.password`, the demo wallet in `try-keys` and `try.password`. Each service gets only its own keystore, copied in when it starts; none can read a home directory.
 

@@ -55,7 +55,7 @@ agent faucet in the same run. It is not a key LastCall uses anywhere else.
 | `gno_call ClosePerp(2)` | tx `aaf82e0e4e47f7631cab2cc8ae6f79e57dd0d7f51b72fe711f631049710b7ad0`, height 1661758 |
 | keeper `FillClose(2)`, 47 s later | tx `4fc50764fb35bbc7073f2f7e43991a74bfd02e50717948c1b84aa1b0561852de`, height 1661772 |
 | `PerpsOf` | empty |
-| `AccountOIOf(agent, "NVDA")` | `0,0,50000000000`: no open interest, a $50,000 cap per side |
+| `AccountOIOf(agent, "NVDA")` | `0,0,50000000000`: no open interest, a $50,000 cap for this account on each side |
 | `gno_call OpenPerp(NVDA, true, 2200000, 100000000)`, about 3× | refused in simulation: `desk: over this market's max leverage` |
 
 The agent's own calls emitted `OrderPlace` and `CloseRequest`; the keeper's fills

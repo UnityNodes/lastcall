@@ -13,7 +13,7 @@ Every cycle an updater:
 3. as the keeper, waits until the desk price has moved past this cycle (the realm forms it once the quorum has quoted), then fills what is ready: `ReadyOrders`, `ReadyCloses`, `ReadyStops`, `AllLiquidatable` and, while the market is closed, `Overleveraged` (positions above 2× to cut back), reading every list in pages of 200. Anyone can create orders that look ready and always abort, so each list gets at most 8 attempts and 30 seconds a cycle, untried ids go first and failed ones wait longer each time. A failed price push is retried twice, 30 seconds apart;
 4. as the keeper, writes `candles.json` for the charts.
 
-Cycles start on the wall clock: every `POLL_SEC` (60) while the market is open,
+Cycles are scheduled from the desk price stamp: every `POLL_SEC` (60) while the market is open,
 every `POLL_CLOSED_SEC` (480) while it is closed, and never more than `QUOTE_WITHIN_SEC` (480) after the desk price. Both updaters read that stamp (`GetPrice`) every `DEMAND_SEC` and schedule from it, not from their own last cycle, so they quote in pairs even after one ran late. Every `DEMAND_SEC` (30) in
 between, each updater asks the Onyx indexer for the newest `OrderPlace` or
 `CloseRequest`; when there is a new one, all of them wait 12 seconds (the realm fills only on

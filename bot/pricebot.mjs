@@ -4,9 +4,9 @@
 // has moved past this cycle, fills orders, closes, stops, liquidations and the
 // closed-market cuts. ROLE=quoter only quotes, for a second updater.
 //
-// Cycles start on the wall clock (every POLL_SEC while the market is open,
-// POLL_CLOSED_SEC while it is closed), so updaters on the same schedule quote
-// within seconds of each other and the realm can form a price from them. Every
+// Cycles are scheduled from the desk price stamp (GetPrice ObservedAt): every
+// POLL_SEC while the market is open, POLL_CLOSED_SEC while it is closed, so all
+// updaters quote in pairs and the realm can form a price from them. Every
 // DEMAND_SEC in between, each updater asks the Onyx indexer whether a new order
 // or close request is waiting; if so all of them quote at that same mark, so a
 // trade fills in about a minute even while the market is closed, and gas is
