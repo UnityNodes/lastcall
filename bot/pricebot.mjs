@@ -265,6 +265,10 @@ async function vote(open) {
   } catch (e) { log(`market vote failed: ${e.message}`); }
 }
 
+async function readOpen() {
+  try { return /\btrue\b/.test(await qeval('IsMarketOpen()')); } catch { return marketOpen; }
+}
+
 async function deskValueOf(ticker) {
   try { return Number((await qeval(`GetPrice("${ticker}")`)).match(/\((\d+) int64\)/)?.[1] ?? 0) / MICRO; }
   catch { return 0; }
@@ -313,7 +317,7 @@ async function cycle(started) {
     pushed = true;
     log(`quoted ${Object.entries(prices).map(([t, v]) => `${t} $${(v / MICRO).toFixed(2)}`).join(' · ')}`);
   }
-  try { marketOpen = /\btrue\b/.test(await qeval('IsMarketOpen()')); } catch {}
+  marketOpen = await readOpen();
   await watchBalance();
   if (!keeper) return;
 
@@ -363,6 +367,7 @@ async function waitForCycle(every) {
     await sleep(step - Date.now());
     stamp = (await deskStamp()) || stamp;
     if (nextQuoteAt(step - 1, stamp, every, bound) <= step) return null;
+    if (every > CFG.pollSec && (await readOpen())) { marketOpen = true; return 'the market opened'; }
     if (!(await requested())) continue;
     const early = spendEarly(earlyAt, Math.floor(Date.now() / 1000), CFG.earlyPerHour);
     earlyAt = early.times;
