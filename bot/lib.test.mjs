@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextQuoteAt, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly } from './lib.mjs';
+import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextQuoteAt, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly } from './lib.mjs';
 
 test('reads env lines and strips quotes', () => {
   assert.deepEqual(loadEnv('# c\nPOLL_SEC=45\r\nKEY="a b"\nbad line\n'), { POLL_SEC: '45', KEY: 'a b' });
@@ -230,4 +230,18 @@ test('a closed market quotes the official close of the last session, or nothing'
   assert.equal(closeOnDay('Dec 7, 2026 8:01 AM ET', rows), null);
   assert.equal(closeOnDay(null, rows), null);
   assert.equal(closeOnDay('Dec 4, 2026', []), null);
+});
+
+test('nasdaqCloseDay takes the regular close day while Nasdaq reports the overnight session', () => {
+  const overnight = {
+    marketStatus: 'Global Trading Session',
+    primaryData: { lastSalePrice: '$135.86', lastTradeTimestamp: 'Dec 7, 2026 12:47 AM ET' },
+    secondaryData: { lastSalePrice: '$138.63', lastTradeTimestamp: 'Closed at Dec 4, 2026 4:00 PM ET' },
+  };
+  const rows = [{ date: '12/04/2026', close: '$138.81' }];
+  assert.equal(nasdaqCloseDay(overnight), 'Dec 4, 2026 4:00 PM ET');
+  assert.equal(closeOnDay(nasdaqCloseDay(overnight), rows), 138.81);
+  assert.equal(nasdaqCloseDay({ primaryData: { lastTradeTimestamp: 'Dec 4, 2026' }, secondaryData: { lastTradeTimestamp: '' } }), 'Dec 4, 2026');
+  assert.equal(nasdaqCloseDay({ primaryData: { lastTradeTimestamp: 'Dec 4, 2026' }, secondaryData: null }), 'Dec 4, 2026');
+  assert.equal(nasdaqCloseDay(null), null);
 });

@@ -9,9 +9,10 @@ cd "$ROOT/web"
 pnpm install --frozen-lockfile
 pnpm build
 
-sudo install -d -o "$USER" -g "$USER" /var/www/lastcall /opt/lastcall /opt/lastcall/bot
+sudo install -d -o "$USER" -g "$USER" /var/www/lastcall /opt/lastcall /opt/lastcall/bot /opt/lastcall/ops
 rsync -a --delete "$ROOT/web/dist/" /var/www/lastcall/
 install -m 0644 "$ROOT"/bot/{pricebot,lib,gno,try,trylib}.mjs /opt/lastcall/bot/
+install -m 0644 "$ROOT"/ops/{watch,watchlib}.mjs /opt/lastcall/ops/
 install -m 0755 "$GNOKEY_BIN" /opt/lastcall/gnokey
 install -m 0755 "$NODE_BIN" /opt/lastcall/node
 
@@ -32,6 +33,11 @@ done
 sudo systemctl daemon-reload
 sudo systemctl enable "${UNITS[@]}" >/dev/null
 sudo systemctl restart "${UNITS[@]}"
+for f in lastcall-watch.service lastcall-watch.timer; do
+  sudo install -m 0644 "$ROOT/ops/$f" "/etc/systemd/system/$f"
+done
+sudo systemctl daemon-reload
+sudo systemctl enable --now lastcall-watch.timer >/dev/null
 
 BACKUP="/etc/caddy/lastcall.caddy.bak-$(date +%s)"
 [ -f /etc/caddy/lastcall.caddy ] && sudo cp /etc/caddy/lastcall.caddy "$BACKUP"

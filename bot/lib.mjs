@@ -62,6 +62,11 @@ export function closeOnDay(lastTrade, rows) {
   return row.date === day ? parseDollars(row.close) : null;
 }
 
+export function nasdaqCloseDay(data) {
+  const closed = String(data?.secondaryData?.lastTradeTimestamp ?? '').match(/^Closed at (.+)$/i);
+  return closed ? closed[1] : data?.primaryData?.lastTradeTimestamp || null;
+}
+
 export function regularSession(period, nasdaqStatus, nowSec) {
   if (period?.start > 0 && period?.end > period.start) return nowSec >= period.start && nowSec < period.end;
   if (nasdaqStatus) return nasdaqStatus === 'Open';

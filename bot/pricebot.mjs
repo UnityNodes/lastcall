@@ -17,7 +17,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { loadEnv, parseRows, oldestFirst, largestFirst, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, regularSession, soloPriceOk, spendEarly, nextSlot, nextQuoteAt, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
+import { loadEnv, parseRows, oldestFirst, largestFirst, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, soloPriceOk, spendEarly, nextSlot, nextQuoteAt, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
 import { createGno } from './gno.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -75,7 +75,7 @@ async function fromNasdaq(ticker) {
   });
   if (!r.ok) throw new Error(`nasdaq ${r.status}`);
   const d = (await r.json())?.data;
-  return { price: parseDollars(d?.primaryData?.lastSalePrice), status: d?.marketStatus || null, day: d?.primaryData?.lastTradeTimestamp || null };
+  return { price: parseDollars(d?.primaryData?.lastSalePrice), status: d?.marketStatus || null, day: nasdaqCloseDay(d) };
 }
 
 const CLOSE_LOOKBACK_DAYS = 10;
