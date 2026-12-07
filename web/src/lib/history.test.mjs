@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deskEvents, describe } from './history.js';
+import { deskEvents, describe, perpOutcome } from './history.js';
 
 const DESK = 'gno.land/r/x/lastcall/v7';
 const ME = 'g1me';
@@ -56,4 +56,15 @@ test('a close request that lapsed says why', () => {
   assert.deepEqual(describe(ev), { action: 'Close request expired #4', detail: 'TSLA long', usd: null });
   assert.deepEqual(describe({ ...ev, reason: 'missed the next price' }), { action: 'Close request lapsed #4', detail: 'TSLA long · not filled on the next price, ask again', usd: null });
   assert.equal(describe({ ...ev, reason: 'cut' }).action, 'Close request dropped #4');
+});
+
+test('a closed position reads as entry, exit and the result after both fees', () => {
+  const events = [
+    { type: 'PerpClose', id: '4', price: '139500000', usd: '100800000', kind: 'close' },
+    { type: 'PerpOpen', id: '4', price: '138810000', margin: '100000000', fee: '277620' },
+    { type: 'PerpOpen', id: '3', price: '1000000', margin: '1000000', fee: '0' },
+  ];
+  assert.deepEqual(perpOutcome(events, 4), { entry: 138.81, exit: 139.5, margin: 100, payout: 100.8, result: 100.8 - 100 - 0.27762 });
+  assert.equal(perpOutcome(events, 3), null);
+  assert.equal(perpOutcome([{ type: 'PerpClose', id: '5', price: '1', usd: '1' }], 5), null);
 });

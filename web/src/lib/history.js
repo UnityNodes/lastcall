@@ -37,3 +37,11 @@ export function describe(ev) {
     default: return { action: ev.type, detail: '', usd: null };
   }
 }
+
+export function perpOutcome(events, id) {
+  const of = (type) => (events || []).find((e) => e.type === type && Number(e.id) === Number(id));
+  const open = of('PerpOpen'), close = of('PerpClose');
+  if (!open || !close) return null;
+  const margin = amount(open.margin), payout = amount(close.usd);
+  return { entry: amount(open.price), exit: amount(close.price), margin, payout, result: payout - margin - amount(open.fee) };
+}

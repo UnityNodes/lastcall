@@ -62,6 +62,12 @@ export function mountChart(sel = {}) {
     const b = e.target.closest('button[data-tf]'); if (!b) return;
     tf = b.dataset.tf; renderTf(); draw();
   });
+  function closeBefore(firstBar) {
+    const daily = (cj.candles && cj.candles[tk] && cj.candles[tk].d) || [];
+    const day = (t) => Math.floor(t / 86400);
+    for (let i = daily.length - 1; i >= 0; i--) if (day(daily[i][0]) < day(firstBar[0])) return daily[i][4];
+    return firstBar[1];
+  }
   function draw() {
     const raw = tfSeries();
     if (symEl) symEl.textContent = symbol;
@@ -76,7 +82,7 @@ export function mountChart(sel = {}) {
       if (lastDrawn.tk !== tk || lastDrawn.tf !== tf) chart.timeScale().fitContent();
       lastDrawn = { tk, updated: cj.updated, tf };
     }
-    const closes = raw.map((r) => r[4]), first = closes[0], last = closes[closes.length - 1], chg = ((last - first) / first) * 100;
+    const base = closeBefore(raw[0]), last = raw[raw.length - 1][4], chg = ((last - base) / base) * 100;
     if (lastEl) lastEl.textContent = money(last);
     if (chgEl) { chgEl.textContent = (chg >= 0 ? '+' : '−') + Math.abs(chg).toFixed(2) + '%'; chgEl.className = 'num ' + (chg >= 0 ? 'pos' : 'neg'); }
   }

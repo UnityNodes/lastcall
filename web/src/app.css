@@ -246,5 +246,6 @@ nav.main .soon,.mnav .soon{display:inline-flex;align-items:center;gap:6px;paddin
 #mkts button{display:inline-flex;align-items:center;gap:8px;text-align:left}#mkts button span{display:block}
 /* on a phone the chain shows what you trade on: call bid and ask, the strike, put bid and ask */
 @media (max-width:700px){
+  .app .mbar{flex-wrap:wrap;height:auto;gap:10px 18px;padding:10px 14px;overflow:visible;white-space:normal}
   .chainhead{flex-wrap:wrap;gap:8px 16px}
 }
