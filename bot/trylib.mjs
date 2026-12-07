@@ -30,6 +30,13 @@ export function otherSideTaken(perpRows, orderRows, ticker, side) {
     || orderRows.some((r) => r[1] !== 'buy' && r[1] !== 'sell' && r[2] === ticker && r[3] === other);
 }
 
+export function closedRoom(capsRow, side) {
+  const [closed, acctLong, acctShort, acctCap, sideLong, sideShort, sideCap] = String(capsRow || '').split(',').map(Number);
+  if (closed !== 1) return Infinity;
+  const long = side === 'long';
+  return Math.max(0, Math.min(acctCap - (long ? acctLong : acctShort), sideCap - (long ? sideLong : sideShort)));
+}
+
 export function clientBucket(ip) {
   if (!ip) return 'unknown';
   if (!ip.includes(':')) return ip;

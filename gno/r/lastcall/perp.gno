@@ -40,6 +40,7 @@ type perp struct {
 	closeSize  int64 // size of a requested close, 0 for all of it
 	closeAt    int64 // when a close was requested, 0 when none is waiting
 	oi         int64
+	session    int64
 }
 
 var nextPerpID uint64
@@ -128,6 +129,9 @@ func openPositionCore(owner address, ticker string, isLong bool, size, margin, p
 	if overAcctCap(owner, ticker, isLong, held) {
 		panic("desk: this account's open-interest cap is reached for this side")
 	}
+	if why := overClosedCaps(owner, ticker, isLong, held); why != "" {
+		panic("desk: " + why + " reached while the US market is closed")
+	}
 	accrueFee(fee) // open fee -> liquidity pool yield
 	nextPerpID++
 	id := nextPerpID
@@ -141,6 +145,7 @@ func openPositionCore(owner address, ticker string, isLong bool, size, margin, p
 	emitPerpOpen(p, fee)
 	addOI(owner, ticker, isLong, p.oi)
 	bookAdd(p, p.size, p.oi)
+	sessionAdd(p)
 	return id
 }
 
@@ -170,6 +175,9 @@ func requestClose(owner address, id uint64, size int64) {
 	}
 	if closeLive(p) {
 		panic("desk: a close is already waiting for the next price")
+	}
+	if closeWaitsForOpen(p) {
+		panic("desk: this position was open at the US close; it can close on the first price after the open")
 	}
 	if size == p.size {
 		size = 0
@@ -326,8 +334,7 @@ func closePortion(p *perp, sz int64, mark int64, kind string) {
 	}
 	accrueFee(collectedFee(p, sz, mark, marginSlice, fee+hold)) // only what the margin covered
 	slice := takeOI(p, sz)
-	subOI(p.owner, p.ticker, p.isLong, slice)
-	bookSub(p, sz, slice)
+	releaseOI(p, sz, slice)
 	emitPerpClose(p, kind, sz, mark, payout)
 	if sz == p.size {
 		dropItem(perps, ownerPerps, p.owner, p.id)
@@ -371,8 +378,8 @@ func PerpsOf(owner address) string {
 		p := item.(*perp)
 		mark, _ := GetPrice(p.ticker)
 		payout, _, _, _ := sliceSettle(p, p.size, mark, time.Now().Unix())
-		out = joinRow(out, ufmt.Sprintf("%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
-			p.id, p.ticker, sideOf(p.isLong), p.size, p.entry, p.margin, mark, perpPnL(p, mark), liqPrice(p), p.stopLoss, p.takeProfit, closingSize(p), payout-p.margin))
+		out = joinRow(out, ufmt.Sprintf("%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+			p.id, p.ticker, sideOf(p.isLong), p.size, p.entry, p.margin, mark, perpPnL(p, mark), liqPrice(p), p.stopLoss, p.takeProfit, closingSize(p), payout-p.margin, flag(closeWaitsForOpen(p))))
 	})
 	return out
 }

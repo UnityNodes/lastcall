@@ -20,11 +20,12 @@ export const largestFirst = (rows) =>
 
 export const nextSlot = (nowMs, everySec) => (Math.floor(nowMs / 1000 / everySec) + 1) * everySec * 1000;
 
-export const nextRegularSlot = (nowMs, lastStartedSec, everySec, bound = {}) => {
-  const slot = nextSlot(Math.max(nowMs, (lastStartedSec + everySec / 2) * 1000), everySec);
-  if (!lastStartedSec || !bound.withinSec) return slot;
-  const grid = bound.gridSec || everySec;
-  return Math.min(slot, Math.floor((lastStartedSec + bound.withinSec) / grid) * grid * 1000);
+export const nextQuoteAt = (nowMs, deskStampSec, everySec, { gridSec = everySec, withinSec = Infinity, staleSec = everySec } = {}) => {
+  const tick = nextSlot(nowMs, gridSec);
+  if (!deskStampSec || nowMs / 1000 - deskStampSec >= Math.max(everySec, staleSec)) return Math.max(nextSlot(nowMs, everySec), tick);
+  const slot = nextSlot(Math.max(nowMs, (deskStampSec + everySec / 2) * 1000), everySec);
+  const bound = Math.floor((deskStampSec + withinSec) / gridSec) * gridSec * 1000;
+  return Math.max(Math.min(slot, bound), tick);
 };
 
 export const observedAtOf = (raw) => Number([...(raw || '').matchAll(/\((\d+) int64\)/g)][1]?.[1] ?? 0);

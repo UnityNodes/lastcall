@@ -3,7 +3,7 @@
 // is no perp-vs-spot basis to correct when mark = oracle). Every read/write is a
 // real on-chain call through chain.js. Spot lives on /spot.
 import {
-  MARKETS, markets, balanceUSD, reserveUSD, freeReserveUSD, readPerps, readOrders, knownTicker, openPerp, closePerp, closePerpPart, oi, accountOI, marketOpen,
+  MARKETS, markets, balanceUSD, reserveUSD, freeReserveUSD, readPerps, readOrders, knownTicker, openPerp, closePerp, closePerpPart, oi, accountOI, closedCaps, marketOpen,
   placeLimit, cancelOrder, setStops, addMargin, PERP, BAND, MAX_WAITING,
   wallet, onWallet, gnowebUrl, niceError,
 } from './lib/chain.js';
@@ -34,6 +34,7 @@ const st = {
   chg: {},      // 24h % by ticker, from daily candles
   oi: { long: 0, short: 0, cap: 0, maxLev: 10 },
   acct: null,
+  caps: null,
   open: true,
   otype: 'market',   // 'market' | 'limit'
   limitPrice: 0,
@@ -59,7 +60,13 @@ const topNote = (lim) => {
     : `At the top leverage the margin covers a fill up to ${BAND * 100}% higher; if the price rises further before the fill, the short opens a little smaller and the unused fee comes back. `;
 };
 const acctRoom = () => (st.acct?.cap ? Math.max(0, st.acct.cap - (isLong() ? st.acct.long : st.acct.short)) : null);
-const sideRoom = () => { const side = Math.max(0, (st.oi.cap || 0) - (isLong() ? st.oi.long : st.oi.short)); const mine = acctRoom(); return mine == null ? side : Math.min(side, mine); };
+const closedRoom = () => {
+  if (!st.caps?.closed) return null;
+  const k = isLong() ? 'long' : 'short';
+  const side = Math.max(0, st.caps.side.cap - st.caps.side[k]);
+  return wallet.address ? Math.min(side, Math.max(0, st.caps.acct.cap - st.caps.acct[k])) : side;
+};
+const sideRoom = () => { const side = Math.max(0, (st.oi.cap || 0) - (isLong() ? st.oi.long : st.oi.short)); const room = [side, acctRoom(), closedRoom()].filter((x) => x != null); return Math.min(...room); };
 const marginOf = (notional, market) => (notional / st.lev) * (atTopLeverage(market) ? 1 + BAND : 1);
 const refunds = watchRefunds((o, why) => toast(`Order #${o.id} for ${shr(o.shares)} ${o.symbol} was refunded: ${why}`, 'err'));
 // String shown in the Size field for the current unit: shares verbatim, or shares×mark as tUSD notional.
@@ -108,6 +115,7 @@ async function loadChg() {
 async function loadOI() {
   st.oi = await oi(st.tk).catch(() => st.oi);
   st.acct = wallet.address ? await accountOI(st.tk, wallet.address).catch(() => st.acct) : null;
+  st.caps = await closedCaps(st.tk, wallet.address).catch(() => st.caps);
   const lev = document.getElementById('lev');
   if (lev) { lev.max = String(st.oi.maxLev); if (st.lev > st.oi.maxLev) st.lev = st.oi.maxLev; }
   renderBar(); renderTicket();
@@ -154,6 +162,8 @@ function renderPositions() {
         const cut = lev > PERP.closedLeverage + 1e-9 ? ` <span class="chip warn" title="At the close this position is cut to ${PERP.closedLeverage}× unless you add margin">${lev.toFixed(1)}×</span>` : '';
         const actions = p.closing > 0
           ? `<span class="chip">Closing ${shr(p.closing)} on the next price</span>`
+          : p.waitsOpen
+          ? `<button class="sbtn mini" data-margin="${p.id}" title="Add margin">+ Margin</button><span class="chip warn" title="It was open at the US close, so it cannot leave on the close everyone knows">Closes after the US open</span>`
           : `<button class="sbtn mini" data-margin="${p.id}" title="Add margin">+ Margin</button><button class="sbtn mini" data-part="${p.id}" data-f="0.25">25%</button><button class="sbtn mini" data-part="${p.id}" data-f="0.5">50%</button><button class="sbtn" data-close="${p.id}">Close</button>`;
         return `<tr><td><b>${esc(p.symbol)}</b></td>
           <td><span class="chip ${p.isLong ? 'open' : 'warn'}">${p.isLong ? 'Long' : 'Short'}</span></td>
@@ -373,7 +383,7 @@ function renderTicket() {
   $('#rows').innerHTML = rows.map(([cl, k, v]) => `<div class="r ${cl}"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
   const closed = st.open
     ? (st.lev > PERP.closedLeverage ? `<div class="warnbox"><i>!</i><span>Last call: when the US market closes, positions above ${PERP.closedLeverage}× are cut to ${PERP.closedLeverage}×, because the price can gap before it reopens. Add margin before the close to keep the full size.</span></div>` : '')
-    : `<div class="warnbox"><i>!</i><span>US market closed: new perps are capped at ${st.oi.maxLev}× until the open and positions above it are cut to it, because the price can gap when it reopens. Closing works as usual; the mark is the last close.</span></div>`;
+    : `<div class="warnbox"><i>!</i><span>US market closed: the mark is the official close and the price can gap when it reopens. Until the open a new perp is capped at ${st.oi.maxLev}×${st.caps?.closed ? `, ${money(st.caps.acct.cap)} per account and ${money(st.caps.side.cap)} in all on each side of this market` : ''}, and positions above ${st.oi.maxLev}× are cut to it. A position opened now can close now; one that was open at the close closes on the first price after the open.</span></div>`;
   $('#notes').innerHTML = closed + `<div class="warnbox"><i>!</i><span>${topNote(lim)}Isolated margin. If ${esc(st.tk)} ${isLong() ? 'falls' : 'rises'} to the liq. price you lose this margin. No funding; a 10%/yr borrow fee accrues to the pool while the position is open.</span></div>`;
   $('#qline').innerHTML = `<span>${st.lev}× ${st.side}${lim ? ' · limit' : ''}</span><span>Desk perp</span>`;
   setCta();
@@ -401,6 +411,7 @@ function setCta(label, lock) {
     const used = isLong() ? st.oi.long : st.oi.short;
     if (st.oi.cap && used + notional > st.oi.cap + 1e-6) { cta.textContent = `${isLong() ? 'Long' : 'Short'} OI cap reached`; cta.disabled = true; return; }
     if (acctRoom() != null && notional > acctRoom() + 1e-6) { cta.textContent = `Over your ${money(st.acct.cap)} ${isLong() ? 'long' : 'short'} limit in ${sym()}`; cta.disabled = true; return; }
+    if (closedRoom() != null && notional > closedRoom() + 1e-6) { cta.textContent = `Market closed: ${money(closedRoom())} left until the open`; cta.disabled = true; return; }
   }
   cta.textContent = lim ? `Place ${isLong() ? 'long' : 'short'} limit` : `${isLong() ? 'Long' : 'Short'} ${shr(st.size)} ${sym()} · ${st.lev}×`;
   cta.disabled = st.busy;
@@ -447,6 +458,7 @@ function renderInfo() {
     ['Mark', `${m.ticker}: median of the price updaters`],
     ['Fills', `on the next price, within ${BAND * 100}%`],
     ['Leverage', `up to ${st.oi.maxLev}×, ${PERP.closedLeverage}× through the close`],
+    ['Closed market', st.caps ? `new perps ${money(st.caps.acct.cap)} per account, ${money(st.caps.side.cap)} per side; positions open at the close leave after the open` : '—'],
     ['Funding', 'none (mark = index)'],
     ['Liquidation', 'at 10% maintenance margin'],
     ['Trade fee', '0.10% of notional each side'],

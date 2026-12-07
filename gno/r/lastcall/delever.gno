@@ -97,8 +97,7 @@ func cutToMargin(p *perp, sz, mark int64) {
 	lock(payout)
 	accrueFee(collectedFee(p, sz, mark, marginSlice, fee+hold))
 	slice := takeOI(p, sz)
-	subOI(p.owner, p.ticker, p.isLong, slice)
-	bookSub(p, sz, slice)
+	releaseOI(p, sz, slice)
 	emitPerpClose(p, "delever", sz, mark, payout)
 	p.size -= sz
 	p.margin = p.margin - marginSlice + payout

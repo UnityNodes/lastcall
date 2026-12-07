@@ -344,6 +344,7 @@ func tallyMarket() {
 	case marketOpen && closed >= quorum:
 		marketOpen = false
 		closedAt = time.Now().Unix()
+		closedSeq++
 	}
 }
 

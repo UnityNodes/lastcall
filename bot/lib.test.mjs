@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextRegularSlot, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly } from './lib.mjs';
+import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextQuoteAt, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly } from './lib.mjs';
 
 test('reads env lines and strips quotes', () => {
   assert.deepEqual(loadEnv('# c\nPOLL_SEC=45\r\nKEY="a b"\nbad line\n'), { POLL_SEC: '45', KEY: 'a b' });
@@ -152,37 +152,71 @@ test('spendEarly allows a few early quotes an hour and forgets old ones', () => 
   assert.equal(spendEarly(times, 100 + 3600, 3).ok, true);
 });
 
-test('the regular slot right after an early cycle is skipped by both updaters', () => {
+test('after an early quote both updaters skip the regular slot right after it', () => {
   const at = (hms) => Date.UTC(2026, 11, 6, ...hms.split(':').map(Number)) / 1000;
-  const early = at('12:17:42');
-  assert.equal(nextRegularSlot(at('12:17:55') * 1000, early, 540) / 1000, at('12:27:00'));
-  assert.equal(nextRegularSlot(at('12:18:05') * 1000, early, 540) / 1000, at('12:27:00'));
-  assert.equal(nextRegularSlot(at('12:17:55') * 1000, early, 60) / 1000, at('12:19:00'));
-  assert.equal(nextRegularSlot(at('12:18:00') * 1000 + 300, at('12:18:00'), 60) / 1000, at('12:19:00'));
-  assert.equal(nextRegularSlot(at('12:20:30') * 1000, at('12:18:00'), 60) / 1000, at('12:21:00'));
-  assert.equal(nextRegularSlot(at('12:17:55') * 1000, 0, 540) / 1000, at('12:18:00'));
+  const desk = at('12:17:42');
+  assert.equal(nextQuoteAt(at('12:17:55') * 1000, desk, 540) / 1000, at('12:27:00'));
+  assert.equal(nextQuoteAt(at('12:18:05') * 1000, desk, 540) / 1000, at('12:27:00'));
+  assert.equal(nextQuoteAt(at('12:17:55') * 1000, desk, 60) / 1000, at('12:19:00'));
+  assert.equal(nextQuoteAt(at('12:17:55') * 1000, 0, 540) / 1000, at('12:18:00'));
+  assert.equal(nextQuoteAt(at('12:17:55') * 1000, at('12:00:00'), 540) / 1000, at('12:18:00'));
 });
 
-test('the next quote never comes so late that the last one goes stale', () => {
+test('the next quote never comes so late that the desk price goes stale', () => {
   const at = (hms) => Date.UTC(2026, 11, 6, ...hms.split(':').map(Number)) / 1000;
   const bound = { gridSec: 30, withinSec: 480 };
-  assert.equal(nextRegularSlot(at('12:22:43') * 1000, at('12:22:42'), 480, bound) / 1000, at('12:30:30'));
-  assert.equal(nextRegularSlot(at('12:16:01') * 1000, at('12:16:00'), 480, bound) / 1000, at('12:24:00'));
-  assert.equal(nextRegularSlot(at('12:20:30') * 1000, at('12:18:00'), 60, bound) / 1000, at('12:21:00'));
-  assert.equal(nextRegularSlot(at('12:17:55') * 1000, 0, 480, bound) / 1000, at('12:24:00'));
+  assert.equal(nextQuoteAt(at('12:22:43') * 1000, at('12:22:42'), 480, bound) / 1000, at('12:30:30'));
+  assert.equal(nextQuoteAt(at('12:16:01') * 1000, at('12:16:00'), 480, bound) / 1000, at('12:24:00'));
+  assert.equal(nextQuoteAt(at('12:20:30') * 1000, at('12:20:00'), 60, bound) / 1000, at('12:21:00'));
   for (let offset = 0; offset < 480; offset += 30) {
-    const last = at('12:16:00') + offset + 12;
-    assert.ok(nextRegularSlot((last + 1) * 1000, last, 480, bound) / 1000 - last <= 480, `offset ${offset}`);
+    const desk = at('12:16:00') + offset + 12;
+    assert.ok(nextQuoteAt((desk + 1) * 1000, desk, 480, bound) / 1000 - desk <= 480, `offset ${offset}`);
   }
 });
 
-test('two updaters whose early quotes start a few seconds apart still quote together', () => {
+test('a pair that missed its bound quotes on the next tick until the price goes stale', () => {
   const at = (hms) => Date.UTC(2026, 11, 6, ...hms.split(':').map(Number)) / 1000;
+  const bound = { gridSec: 30, withinSec: 480, staleSec: 600 };
+  const desk = at('12:20:12');
+  assert.equal(nextQuoteAt(at('12:28:31') * 1000, desk, 480, bound) / 1000, at('12:29:00'));
+  assert.equal(nextQuoteAt(at('12:30:13') * 1000, desk, 480, bound) / 1000, at('12:32:00'));
+});
+
+test('an updater left alone quotes on the plain grid and never spins', () => {
+  const at = (hms) => Date.UTC(2026, 11, 6, ...hms.split(':').map(Number)) / 1000;
+  const bound = { gridSec: 30, withinSec: 480, staleSec: 600 };
+  const old = at('11:00:00');
+  assert.equal(nextQuoteAt(at('12:16:01') * 1000, old, 480, bound) / 1000, at('12:24:00'));
+  assert.equal(nextQuoteAt(at('12:24:00') * 1000, old, 480, bound) / 1000, at('12:32:00'));
+  const nearlyStale = at('12:16:12');
+  assert.equal(nextQuoteAt(at('12:24:05') * 1000, nearlyStale, 480, bound) / 1000, at('12:24:30'));
+});
+
+const simulate = ({ phase, split, hours }) => {
   const bound = { gridSec: 30, withinSec: 480 };
-  for (let tick = 0; tick < 480; tick += 30) {
-    const a = at('12:16:00') + tick + 12;
-    const b = a + 3;
-    assert.equal(nextRegularSlot((a + 1) * 1000, a, 480, bound), nextRegularSlot((b + 1) * 1000, b, 480, bound), `tick ${tick}`);
+  const t0 = Date.UTC(2026, 11, 6, 12, 16, 0) / 1000 + phase;
+  const bots = [{ last: t0 + 12, busy: t0 + 22 }, { last: t0 + 12 + split, busy: t0 + 22 + split }];
+  let desk = t0 + 12;
+  let worst = 0;
+  for (let t = Math.ceil((t0 + 12 + split) / 30) * 30 + 30; t < t0 + hours * 3600; t += 30) {
+    for (const bot of bots) {
+      if (bot.busy > t) continue;
+      if (nextQuoteAt(t * 1000 - 1, desk, 480, bound) > t * 1000) continue;
+      bot.last = t;
+      bot.busy = t + 10;
+      const other = bots.find((b) => b !== bot);
+      if (other.last > desk && t - other.last <= 120) desk = Math.min(t, other.last);
+    }
+    worst = Math.max(worst, t - desk);
+  }
+  return worst;
+};
+
+test('two updaters that started an early quote apart come back together on the desk price', () => {
+  for (const split of [30, 60, 90]) {
+    for (let phase = 0; phase < 480; phase += 30) {
+      assert.ok(simulate({ phase, split, hours: 12 }) < 600, `split ${split} phase ${phase}`);
+    }
   }
 });
 

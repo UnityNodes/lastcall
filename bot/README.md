@@ -14,7 +14,7 @@ Every cycle an updater:
 4. as the keeper, writes `candles.json` for the charts.
 
 Cycles start on the wall clock: every `POLL_SEC` (60) while the market is open,
-every `POLL_CLOSED_SEC` (480) while it is closed, and never more than `QUOTE_WITHIN_SEC` (480) after its last quote. Every `DEMAND_SEC` (30) in
+every `POLL_CLOSED_SEC` (480) while it is closed, and never more than `QUOTE_WITHIN_SEC` (480) after the desk price. Both updaters read that stamp (`GetPrice`) every `DEMAND_SEC` and schedule from it, not from their own last cycle, so they quote in pairs even after one ran late. Every `DEMAND_SEC` (30) in
 between, each updater asks the Onyx indexer for the newest `OrderPlace` or
 `CloseRequest`; when there is a new one, all of them wait 12 seconds (the realm fills only on
 quotes observed 10 s after a request) and quote at that same mark, at most 20

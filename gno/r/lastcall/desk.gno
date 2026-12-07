@@ -78,7 +78,7 @@ func Render(path string) string {
 	if marketOpen {
 		out += ufmt.Sprintf("* stock market open: new perps up to %dx\n", maxLeverage)
 	} else {
-		out += ufmt.Sprintf("* stock market closed: new perps up to %dx until the open, positions above it are cut to it\n", closedMaxLeverage)
+		out += ufmt.Sprintf("* stock market closed: new perps up to %dx and $%d per account and $%d per side of each market until the open, positions above %dx are cut to it, and a position open at the close closes on the first price after the open\n", closedMaxLeverage, closedAcctCap/microUSD, closedSideCap/microUSD, closedMaxLeverage)
 	}
 	out += "\n## Keys\n\n"
 	out += ufmt.Sprintf("* admin: %s\n* desk reserve account: %s\n", admin.String(), deskAddr.String())

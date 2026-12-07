@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseOpen, parseClose, clientBucket, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle, holdsKey, otherSideTaken } from './trylib.mjs';
+import { parseOpen, parseClose, clientBucket, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle, holdsKey, otherSideTaken, closedRoom } from './trylib.mjs';
 
 test('accepts only a listed market and side', () => {
   assert.deepEqual(parseOpen({ ticker: 'NVDA', side: 'long', margin: 999 }), { ticker: 'NVDA', side: 'long' });
@@ -87,4 +87,11 @@ test('a try on the side another visitor holds is refused before it spends a slot
   assert.equal(otherSideTaken(perps, orders, 'TSLA', 'long'), true);
   assert.equal(otherSideTaken(perps, orders, 'AAPL', 'short'), false);
   assert.equal(otherSideTaken([], [], 'MSFT', 'short'), false);
+});
+
+test('closedRoom is unlimited while the market is open and the tighter of the account and side room while it is closed', () => {
+  assert.equal(closedRoom('0,0,0,2500000000,0,0,25000000000', 'long'), Infinity);
+  assert.equal(closedRoom('1,200000000,0,2500000000,24900000000,100000000,25000000000', 'long'), 100000000);
+  assert.equal(closedRoom('1,200000000,0,2500000000,24900000000,100000000,25000000000', 'short'), 2500000000);
+  assert.equal(closedRoom('', 'long'), Infinity);
 });

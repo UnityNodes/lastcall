@@ -36,6 +36,8 @@ func reset() {
 	updaters, quorum = []address{admin}, 1
 	nextOrderID, nextPerpID = 0, 0
 	marketOpen, openedAt, closedAt = true, 0, 0
+	closedSeq, sessionSeq = 0, 0
+	sessionSide, sessionAcct = map[string]int64{}, map[string]int64{}
 }
 
 func quote(ticker string, value int64) {

@@ -7,7 +7,7 @@ import { deskEvents } from "./history.js";
 export const NET = {
   rpc: import.meta.env.VITE_RPC || "https://rpc.onyx.testnets.gno.land",
   chainId: "onyx-1",
-  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v9",
+  desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10",
   indexer: import.meta.env.VITE_INDEXER || "https://indexer.onyx.testnets.gno.land/graphql/query",
   gnoweb: "https://onyx.testnets.gno.land",
   faucet: "https://faucet.gno.land",
@@ -183,7 +183,7 @@ export async function readPerps(addr) {
   const str = unquote(await qeval(`PerpsOf("${addr}")`));
   if (!str) return [];
   return str.split(";").map((line) => {
-    const [id, ticker, side, size, entry, margin, mark, pnl, liq, sl, tp, closing, net] = line.split(",");
+    const [id, ticker, side, size, entry, margin, mark, pnl, liq, sl, tp, closing, net, waitsOpen] = line.split(",");
     const m = MARKETS.find((x) => x.ticker === ticker);
     return {
       id: Number(id), ticker, name: m ? m.name : ticker, symbol: symbolOf(ticker),
@@ -198,6 +198,7 @@ export async function readPerps(addr) {
       takeProfit: Number(tp || 0) / MICRO,   // 0 = unset
       closing: Number(closing || 0) / MICRO, // size of a close waiting for the next price
       net: Number(net || 0) / MICRO,
+      waitsOpen: waitsOpen === "1",
     };
   });
 }
@@ -275,6 +276,14 @@ export async function accountOI(ticker, addr) {
   return { long: long / MICRO, short: short / MICRO, cap: cap / MICRO };
 }
 
+/** While the US market is closed, new perps are capped per account and per side: what is taken of each (tUSD). */
+export async function closedCaps(ticker, addr) {
+  const who = addr || NET.desk.split("/")[2];
+  const s = unquote(await safe(qeval(`ClosedCapsOf("${who}","${ticker}")`)));
+  const [closed, acctLong, acctShort, acctCap, sideLong, sideShort, sideCap] = (s || "0,0,0,0,0,0,0").split(",").map((x) => Number(x) || 0);
+  return { closed: closed === 1, acct: { long: acctLong / MICRO, short: acctShort / MICRO, cap: acctCap / MICRO }, side: { long: sideLong / MICRO, short: sideShort / MICRO, cap: sideCap / MICRO } };
+}
+
 /* ---------------- history (indexer) ---------------- */
 async function gql(query, variables) {
   const r = await fetch(NET.indexer, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query, variables }) });
@@ -337,6 +346,8 @@ export const niceError = (e) => {
   if (/cannot be cancelled now/i.test(m)) return "This order fills at the current price, it cannot be cancelled now";
   if (/fills or is refunded/i.test(m)) return "Market orders fill or are refunded on the next price";
   if (/has been reached/i.test(m)) return "Your stop has been reached and closes at this price";
+  if (/open at the US close/i.test(m)) return "This position was open at the US close: it closes on the first price after the open";
+  if (/waits for the first price after the open/i.test(m)) return "A stop set after the close on this position waits for the first price after the open";
   if (/spot trades while/i.test(m)) return "The US market is closed: spot trades in US hours, perps trade at up to 2×";
   if (/market is open/i.test(m)) return "The market is open, positions are only cut while it is closed";
   if (/no price/i.test(m)) return "No price for this market yet";

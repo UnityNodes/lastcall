@@ -51,7 +51,7 @@ func SetStops(cur realm, id uint64, stopLoss, takeProfit int64) {
 }
 
 func stopFillable(p *perp) bool {
-	if (p.stopLoss == 0 && p.takeProfit == 0) || !pricedAfterRequest(p.ticker, p.stopsAt) || !IsFresh(p.ticker) {
+	if (p.stopLoss == 0 && p.takeProfit == 0) || !pricedAfterRequest(p.ticker, p.stopsAt) || !IsFresh(p.ticker) || stopWaitsForOpen(p) {
 		return false
 	}
 	mark, _ := GetPrice(p.ticker)
@@ -89,6 +89,9 @@ func TriggerStop(cur realm, id uint64) {
 	}
 	if !pricedAfterRequest(p.ticker, p.stopsAt) {
 		panic("desk: the stop waits for a price after it was set")
+	}
+	if stopWaitsForOpen(p) {
+		panic("desk: a stop set after the US close on a position open at the close waits for the first price after the open")
 	}
 	mark := freshPrice(p.ticker)
 	if !stopReady(p, mark) {

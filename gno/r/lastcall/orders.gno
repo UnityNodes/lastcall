@@ -141,6 +141,9 @@ func placePerp(owner address, kind, ticker string, isLong bool, size, margin, li
 	if kind == "market" && overAcctCap(owner, ticker, isLong, notional) {
 		panic("desk: this account's open-interest cap is reached for this side")
 	}
+	if why := overClosedCaps(owner, ticker, isLong, notional); kind == "market" && why != "" {
+		panic(ufmt.Sprintf("desk: %s reached: while the US market is closed a new perp is capped at $%d per account and $%d per side of each market", why, closedAcctCap/microUSD, closedSideCap/microUSD))
+	}
 	fee := mulDiv(notional, perpFeeBps, bpsDenom)
 	pull(owner, margin+fee)
 	lock(margin + fee)
@@ -196,7 +199,7 @@ func CancelOrder(cur realm, id uint64) {
 	if o.kind != "limit" {
 		panic("desk: this order fills or is refunded on the next price")
 	}
-	if fillable(o) || pendingReach(o) {
+	if fillable(o) || (pendingReach(o) && !closedCapped(o)) {
 		panic("desk: this order fills at the current price, it cannot be cancelled now")
 	}
 	refund(o, "cancel")
@@ -286,6 +289,9 @@ func quotePerp(o *order, mark int64) (perpFill, string) {
 		return f, "open-interest cap"
 	case overAcctCap(o.owner, o.ticker, o.isLong, held):
 		return f, "account open-interest cap"
+	}
+	if why := overClosedCaps(o.owner, o.ticker, o.isLong, held); why != "" {
+		return f, why
 	}
 	return f, ""
 }

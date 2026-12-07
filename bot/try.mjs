@@ -8,7 +8,7 @@ import http from 'node:http';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { createGno } from './gno.mjs';
 import { qevalString, qevalInt, parseRows, parseUgnot, shouldTopUp } from './lib.mjs';
-import { parseOpen, parseClose, clientBucket, holdsKey, otherSideTaken, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle } from './trylib.mjs';
+import { parseOpen, parseClose, clientBucket, holdsKey, otherSideTaken, closedRoom, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle } from './trylib.mjs';
 
 const E = process.env;
 const need = (name) => { if (!E[name]) throw new Error(`${name} is not set`); return E[name]; };
@@ -65,23 +65,33 @@ function serial(job, counted = true) {
 }
 
 const gnot = async () => parseUgnot(await gno.abci(`bank/balances/${CFG.address}`, ''));
-const chainPositions = async () => parseRows(qevalString(await gno.qeval(`PerpsOf("${CFG.address}")`))).map((r) => ({ id: Number(r[0]), ticker: r[1], closing: Number(r[11] || 0) }));
+const chainPositions = async () => parseRows(qevalString(await gno.qeval(`PerpsOf("${CFG.address}")`))).map((r) => ({ id: Number(r[0]), ticker: r[1], closing: Number(r[11] || 0), waitsOpen: r[13] === '1' }));
 const orderStatus = async (id) => qevalString(await gno.qeval(`OrderStatus(${Number(id)})`));
-const otherSideBusy = async (ticker, side) => otherSideTaken(
-  parseRows(qevalString(await gno.qeval(`PerpsOf("${CFG.address}")`))),
-  parseRows(qevalString(await gno.qeval(`OrdersOf("${CFG.address}")`))),
-  ticker, side);
+const demoBook = async () => ({
+  perps: parseRows(qevalString(await gno.qeval(`PerpsOf("${CFG.address}")`))),
+  orders: parseRows(qevalString(await gno.qeval(`OrdersOf("${CFG.address}")`))),
+});
 const isFresh = async (ticker) => /\btrue\b/.test(await gno.qeval(`IsFresh("${ticker}")`));
 
 class Refusal extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
+let waitingOpen = new Set();
+let chainPending = 0;
+const pendingLimit = async () => (chainPending ||= qevalInt(await gno.qeval('MaxPendingOrders()')));
+
 async function open({ ticker, side }, bucket) {
-  if (Object.keys(state.open).length + Object.keys(state.pending).length >= CFG.maxOpen) throw new Refusal(429, 'the demo wallet is busy, try again in a few minutes');
+  if (Object.keys(state.open).filter((id) => !waitingOpen.has(Number(id))).length + Object.keys(state.pending).length >= CFG.maxOpen) throw new Refusal(429, 'the demo wallet is busy, try again in a few minutes');
   if (!await isFresh(ticker)) throw new Refusal(409, 'last call has passed: the price feed is quiet');
   if (await gnot() < CFG.gnotStop) throw new Refusal(503, 'the demo wallet is out of gas');
-  if (await otherSideBusy(ticker, side)) throw new Refusal(409, `another visitor's demo ${side === 'long' ? 'short' : 'long'} on s${ticker} is still open: try a ${side === 'long' ? 'short' : 'long'} or another market`);
+  const book = await demoBook();
+  const limit = await pendingLimit();
+  if (!limit) throw new Refusal(503, 'the desk is not answering, try again shortly');
+  if (book.orders.length >= limit) throw new Refusal(429, 'the demo wallet is busy, try again in a few minutes');
+  if (otherSideTaken(book.perps, book.orders, ticker, side)) throw new Refusal(409, `another visitor's demo ${side === 'long' ? 'short' : 'long'} on s${ticker} is still open: try a ${side === 'long' ? 'short' : 'long'} or another market`);
+  const room = closedRoom(qevalString(await gno.qeval(`ClosedCapsOf("${CFG.address}","${ticker}")`)), side);
+  if (room < CFG.margin * CFG.leverage) throw new Refusal(409, `the room for new ${side}s on s${ticker} is taken until the US market opens: try a ${side === 'long' ? 'short' : 'long'} or another market`);
   const day = takeSlot(state.daily, bucket, now(), CFG.dayRules);
   if (!day.ok) throw new Refusal(429, `that is ${CFG.dayRules.perClient} tries today, come back tomorrow`);
   const slot = takeSlot(state.usage, bucket, now(), CFG.rules);
@@ -117,14 +127,16 @@ async function close(id) {
 let lastTopUp = 0;
 async function sweep() {
   await follow();
-  const positions = (await chainPositions()).filter((p) => !p.closing);
+  const held = await chainPositions();
+  waitingOpen = new Set(held.filter((p) => p.waitsOpen).map((p) => p.id));
+  const positions = held.filter((p) => !p.closing);
   save({ ...state, open: adopt(state.open, positions.map((p) => p.id), now()) });
   const due = new Set(expired(state.open, now(), CFG.ttlSec));
   const stale = new Set();
   for (const ticker of new Set(positions.filter((p) => due.has(p.id)).map((p) => p.ticker))) {
     if (!await isFresh(ticker)) stale.add(ticker);
   }
-  const closable = positions.filter((p) => due.has(p.id) && !stale.has(p.ticker)).slice(0, CFG.closesPerSweep);
+  const closable = positions.filter((p) => due.has(p.id) && !stale.has(p.ticker) && !p.waitsOpen).slice(0, CFG.closesPerSweep);
   for (const { id } of closable) {
     await close(id).catch((e) => log(`close #${id} failed: ${e.message}`));
   }
@@ -194,7 +206,11 @@ function requestClose({ id, key }, bucket) {
     if (!attempt.ok) throw new Refusal(429, 'too many requests, come back later');
     if (!state.open[id] && Object.keys(state.pending).length) await followOnce();
     mine();
-    return serial(() => { mine(); return close(id); });
+    return serial(async () => {
+      mine();
+      if ((await chainPositions()).some((p) => p.id === Number(id) && p.waitsOpen)) throw new Refusal(409, 'this demo was open at the US close: it closes on the first price after the open');
+      return close(id);
+    });
   });
 }
 
