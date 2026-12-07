@@ -105,6 +105,7 @@ section.sc{min-height:100vh;display:flex;align-items:center;padding-top:140px;pa
 .amt{display:block;font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:clamp(56px,6.4vw,96px);letter-spacing:-.05em;line-height:1;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;margin-top:8px}
 .amt small{font-size:.28em;letter-spacing:0;color:var(--ink);margin-left:.3em}
 .outs{margin-top:26px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.outs.steps{grid-template-columns:repeat(3,minmax(0,1fr))}
 .outs div{background:var(--s2);border-radius:4px;padding:14px 16px;font-size:15.5px}
 .outs b{display:block;font-family:var(--mono);font-weight:500;font-size:13px;color:var(--soft);margin-bottom:4px}
 .warn{margin-top:18px;font-size:15px;color:var(--soft)}
@@ -200,7 +201,7 @@ footer .word{margin-top:56px;font-size:clamp(76px,16vw,250px);font-weight:600;le
   .btn{height:44px;padding:0 18px}
   .earn .panel{padding:22px 18px}
   .trade .panel{padding:14px}
-  .outs{grid-template-columns:1fr}
+  .outs,.outs.steps{grid-template-columns:1fr}
   .mk a{grid-template-columns:1fr auto 20px;gap:12px;padding:16px 14px}
   .mk .p{display:none}
   .mk .c b{display:block;font-size:16px;color:var(--ink);font-weight:400}
@@ -270,7 +271,7 @@ html,body{overflow-x:clip}
     <h2 class="h2 rv" id="howT">Fills on <span class="acc">the next price</span></h2>
     <p class="sub rv" style="margin-top:28px;max-width:40ch">You sign once. The order waits in the realm for the first price observed after it, so nobody trades on a price they already know. Mint on buy, burn on sell, your keys the whole time.</p>
     <div class="panel track rv" style="margin-top:40px">
-      <div class="outs" style="margin-top:0;grid-template-columns:repeat(3,1fr)">
+      <div class="outs steps" style="margin-top:0">
         <div><b>1 · Order</b>tUSD for up to 2% above the price now is held</div>
         <div><b>2 · Sign</b>You confirm once in Adena</div>
         <div><b>3 · Fill</b>The next price fills it, usually within a minute; the rest comes back</div>
