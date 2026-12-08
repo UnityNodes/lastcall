@@ -62,7 +62,7 @@ test('journal lines for a failed price push and a faucet refusal become problems
     'Dec 07 05:51:00 host node[1]: 2026-12-07T05:51:00Z faucet 429 {"error":"rate limited"}',
   ].join('\n');
   const hits = journalHits('lastcall-quoter', text);
-  assert.deepEqual(hits.map((h) => h.kind), ['setprices', 'faucet']);
+  assert.deepEqual(hits.map((h) => h.kind), ['rpc', 'faucet']);
   assert.match(hits[0].text, /^2026-12-07T05:50:00Z SetPrices failed/);
   assert.deepEqual(journalHits('lastcall-keeper', 'quoted NVDA $1\nSetPrices failed (try 1/3)'), []);
 });
@@ -74,4 +74,39 @@ test('the Discord message lists new problems and recoveries within the length li
   assert.match(body.content, /recovered: bal:demo/);
   const long = discordBody(Array.from({ length: 200 }, (_, i) => ({ key: `k${i}`, msg: 'x'.repeat(40) })), [], 'srv');
   assert.ok(long.content.length <= 1900);
+});
+
+test('an unreachable Onyx RPC raises one problem instead of one per key and per bot', () => {
+  const text = [
+    'Dec 08 10:03:20 host node[1]: 2026-12-08T10:03:20.523Z SetPrices failed (try 3/3): Data: unable to call RPC method abci_query, invalid status code received, 502',
+  ].join('\n');
+  const hits = ['lastcall-keeper', 'lastcall-quoter'].flatMap((u) => journalHits(u, text));
+  assert.deepEqual(hits.map((h) => h.kind), ['rpc', 'rpc']);
+  const p = problemsOf({
+    rpc: { ok: false, detail: 'status 502' },
+    units: { caddy: 'active' },
+    fresh: { NVDA: null },
+    balances: { keeper: null, quoter: null, demo: null, deploy: null },
+    floors: { keeper: 20 * UGNOT },
+    journal: hits,
+  });
+  assert.deepEqual(p.map((x) => x.key), ['rpc']);
+  assert.match(p[0].msg, /Onyx RPC unreachable \(status 502\)/);
+});
+
+test('RPC errors left in the bot journal still fold into the RPC problem once the RPC answers again', () => {
+  const hits = journalHits('lastcall-keeper', 'x: 2026-12-08T10:09:47Z SetPrices failed (try 3/3): Data: unable to call RPC method abci_query, invalid status code received, 504');
+  const p = problemsOf({ rpc: { ok: true }, balances: { demo: null }, journal: hits });
+  assert.deepEqual(p.map((x) => x.key), ['rpc']);
+  assert.match(p[0].msg, /504/);
+});
+
+test('an unreadable balance with the RPC healthy is still its own problem', () => {
+  assert.deepEqual(problemsOf({ rpc: { ok: true }, balances: { demo: null } }).map((x) => x.key), ['bal:demo']);
+});
+
+test('a price push refused by the realm stays its own problem', () => {
+  const hits = journalHits('lastcall-quoter', 'x: 2026-12-08T10:00:00Z SetPrices failed (try 3/3): desk: quote too old');
+  assert.deepEqual(hits.map((h) => h.kind), ['setprices']);
+  assert.deepEqual(problemsOf({ rpc: { ok: true }, journal: hits }).map((x) => x.key), ['log:lastcall-quoter:setprices']);
 });

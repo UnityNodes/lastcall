@@ -45,6 +45,13 @@ async function balance(addr) {
   catch { return null; }
 }
 
+async function rpcState() {
+  try {
+    const r = await fetch(CFG.remote.replace(/\/$/, '') + '/status', { signal: AbortSignal.timeout(15_000) });
+    return r.status === 200 ? { ok: true } : { ok: false, detail: `status ${r.status}` };
+  } catch (e) { return { ok: false, detail: e.message.slice(0, 80) }; }
+}
+
 async function status(url) {
   try { return (await fetch(url, { signal: AbortSignal.timeout(15_000) })).status; }
   catch { return null; }
@@ -82,6 +89,7 @@ async function main() {
   if (!CFG.pkgpath) throw new Error('PKGPATH is not set');
   const nowSec = Math.floor(Date.now() / 1000);
   const prev = readState();
+  const rpc = await rpcState();
   const units = Object.fromEntries(CFG.units.map((u) => [u, unitState(u)]));
   const freshNow = Object.fromEntries(await Promise.all(CFG.tickers.map(async (t) => [t, await fresh(t)])));
   const streaks = nextStreaks(prev.streaks ?? {}, freshNow);
@@ -100,9 +108,9 @@ async function main() {
     }
   }
 
-  const problems = problemsOf({ units, fresh: freshNow, balances, floors, http, journal: hits, failStreak: streaks });
+  const problems = problemsOf({ rpc, units, fresh: freshNow, balances, floors, http, journal: hits, failStreak: streaks });
   const { send, recovered, sent } = alertsToSend(problems, prev.sent ?? {}, nowSec, CFG.repeatSec);
-  log(`units ${Object.values(units).join(',')} · fresh ${CFG.tickers.map((t) => `${t}:${freshNow[t]}`).join(' ')} · ${named.map(([n]) => `${n} ${balances[n] == null ? '?' : (balances[n] / UGNOT).toFixed(1)}`).join(' · ')} · problems ${problems.length}`);
+  log(`rpc ${rpc.ok ? 'ok' : rpc.detail} · units ${Object.values(units).join(',')} · fresh ${CFG.tickers.map((t) => `${t}:${freshNow[t]}`).join(' ')} · ${named.map(([n]) => `${n} ${balances[n] == null ? '?' : (balances[n] / UGNOT).toFixed(1)}`).join(' · ')} · problems ${problems.length}`);
   if ((send.length || recovered.length) && CFG.webhook) {
     const r = await fetch(CFG.webhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(discordBody(send, recovered, hostname())), signal: AbortSignal.timeout(15_000) }).catch((e) => ({ status: e.message }));
     log(`discord ${r.status}: ${send.length} new, ${recovered.length} recovered`);
