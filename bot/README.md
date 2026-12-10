@@ -9,7 +9,7 @@ Nasdaq (`PRICE_PRIMARY`).
 Every cycle an updater:
 
 1. fetches the five reference prices from its primary source and checks each against the other; a quote the two disagree on by more than 2% (`PRICE_TOLERANCE`, 5% while the market is closed) is skipped, and a quote only one of them returns is used only within 10% of the desk price;
-2. votes on market hours (`SetMarketOpen`) from the regular US session Yahoo reports whenever its recorded vote (`MarketVoteOf`) differs, then pushes the quotes it kept in a single `SetPrices` transaction, stamped with the slot the cycle woke for, which every updater shares;
+2. votes on market hours (`SetMarketOpen`) from the regular US session Yahoo reports whenever its recorded vote (`MarketVoteOf`) differs (on the closed cadence it also wakes at the first 30 s mark of that session, so the market opens on time), then pushes the quotes it kept in a single `SetPrices` transaction, stamped with the slot the cycle woke for, which every updater shares;
 3. as the keeper, waits until the desk price has moved past this cycle (the realm forms it once the quorum has quoted), then fills what is ready: `ReadyOrders`, `ReadyCloses`, `ReadyStops`, `AllLiquidatable` and, while the market is closed, `Overleveraged` (positions above 2× to cut back), reading every list in pages of 200. Anyone can create orders that look ready and always abort, so each list gets at most 8 attempts and 30 seconds a cycle, untried ids go first and failed ones wait longer each time. A failed price push is retried twice, 30 seconds apart;
 4. as the keeper, writes `candles.json` for the charts.
 
