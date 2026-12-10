@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { problemsOf, nextStreaks, alertsToSend, faucetDue, journalHits, discordBody, UGNOT } from './watchlib.mjs';
+import { problemsOf, alertsToSend, faucetDue, journalHits, discordBody, UGNOT } from './watchlib.mjs';
 
 test('a healthy desk has no problems', () => {
   const p = problemsOf({
@@ -9,7 +9,6 @@ test('a healthy desk has no problems', () => {
     balances: { keeper: 150 * UGNOT },
     floors: { keeper: 20 * UGNOT },
     http: { '/': 200 },
-    failStreak: { 'fresh:NVDA': 0 },
   });
   assert.deepEqual(p, []);
 });
@@ -24,26 +23,50 @@ test('a dead unit, a low key, an unreadable balance and a bad route each raise o
   assert.deepEqual(keys, ['unit:lastcall-quoter', 'bal:quoter', 'bal:demo', 'http:/api/try', 'http:/']);
 });
 
+const run = (checks, start = {}) => checks.reduce((st, problems, i) => {
+  const r = alertsToSend({ problems, ...st, nowSec: 1000 + i * 300, repeatSec: 4 * 3600 });
+  return { ...r, log: [...(st.log ?? []), { send: r.send.map((p) => p.key), recovered: r.recovered }] };
+}, start);
+
 test('a stale price alerts only on the second stale check in a row', () => {
-  const once = nextStreaks({}, { NVDA: false, AAPL: true });
-  assert.equal(problemsOf({ fresh: { NVDA: false }, failStreak: once }).length, 0);
-  const twice = nextStreaks(once, { NVDA: false, AAPL: true });
-  assert.deepEqual(problemsOf({ fresh: { NVDA: false }, failStreak: twice }).map((p) => p.key), ['fresh:NVDA']);
-  assert.equal(nextStreaks(twice, { NVDA: true })['fresh:NVDA'], 0);
-  assert.equal(nextStreaks(twice, { NVDA: null })['fresh:NVDA'], 0);
+  const stale = problemsOf({ fresh: { NVDA: false, AAPL: true } });
+  const out = run([stale, [], stale, stale]).log;
+  assert.deepEqual(out.map((c) => c.send), [[], [], [], ['fresh:NVDA']]);
+  assert.deepEqual(problemsOf({ fresh: { NVDA: null } }), []);
 });
 
-test('an open problem repeats once an hour and a cleared one is reported as recovered', () => {
+test('a short Onyx outage stays quiet and a long one alerts once', () => {
+  const down = problemsOf({ rpc: { ok: false, detail: 'status 502' }, balances: { demo: null } });
+  assert.deepEqual(run([down, down, down, []]).log.flatMap((c) => [...c.send, ...c.recovered]), []);
+  const long = run([down, down, down, down, down, down]).log;
+  assert.deepEqual(long.map((c) => c.send), [[], [], [], ['rpc'], [], []]);
+});
+
+test('a recovery is reported after two clean checks and a blip does not re-alert', () => {
+  const down = problemsOf({ units: { caddy: 'failed' } });
+  const out = run([down, down, [], down, [], []]).log;
+  assert.deepEqual(out.map((c) => c.send), [[], ['unit:caddy'], [], [], [], []]);
+  assert.deepEqual(out.map((c) => c.recovered), [[], [], [], [], [], ['unit:caddy']]);
+});
+
+test('a problem that never alerted is never reported as recovered', () => {
+  const blip = problemsOf({ balances: { demo: null } });
+  assert.deepEqual(run([blip, blip, [], [], []]).log.flatMap((c) => [...c.send, ...c.recovered]), []);
+});
+
+test('a low key alerts on the first check', () => {
+  const low = problemsOf({ balances: { keeper: 5 * UGNOT }, floors: { keeper: 20 * UGNOT } });
+  assert.deepEqual(run([low]).log[0].send, ['bal:keeper']);
+});
+
+test('an open problem repeats once per window', () => {
   const p = [{ key: 'unit:caddy', msg: 'caddy is failed' }];
-  const first = alertsToSend(p, {}, 1000, 3600);
+  const first = alertsToSend({ problems: p, nowSec: 1000, repeatSec: 3600 });
   assert.equal(first.send.length, 1);
-  const again = alertsToSend(p, first.sent, 2000, 3600);
+  const again = alertsToSend({ problems: p, ...first, nowSec: 2000, repeatSec: 3600 });
   assert.equal(again.send.length, 0);
   assert.equal(again.sent['unit:caddy'], 1000);
-  assert.equal(alertsToSend(p, again.sent, 4601, 3600).send.length, 1);
-  const cleared = alertsToSend([], again.sent, 2100, 3600);
-  assert.deepEqual(cleared.recovered, ['unit:caddy']);
-  assert.deepEqual(cleared.sent, {});
+  assert.equal(alertsToSend({ problems: p, ...again, nowSec: 4601, repeatSec: 3600 }).send.length, 1);
 });
 
 test('the faucet is asked below the keep level at most once per window', () => {
@@ -91,7 +114,7 @@ test('an unreachable Onyx RPC raises one problem instead of one per key and per 
     journal: hits,
   });
   assert.deepEqual(p.map((x) => x.key), ['rpc']);
-  assert.match(p[0].msg, /Onyx RPC unreachable \(status 502\)/);
+  assert.match(p[0].msg, /Onyx RPC is down or the chain is behind \(status 502\)/);
 });
 
 test('RPC errors left in the bot journal still fold into the RPC problem once the RPC answers again', () => {
@@ -103,6 +126,14 @@ test('RPC errors left in the bot journal still fold into the RPC problem once th
 
 test('an unreadable balance with the RPC healthy is still its own problem', () => {
   assert.deepEqual(problemsOf({ rpc: { ok: true }, balances: { demo: null } }).map((x) => x.key), ['bal:demo']);
+});
+
+test('a chain whose block time lags, or a duplicate tx, folds into the Onyx problem', () => {
+  const text = [
+    'x: 2026-12-10T19:00:09Z SetPrices failed (try 3/3): desk: observation is in the future',
+    'x: 2026-12-09T15:46:20Z SetPrices failed (try 3/3): Data: RPC error -32603 - Internal error: error on broadcastTxCommit: Tx already exists in cache',
+  ].join('\n');
+  assert.deepEqual(journalHits('lastcall-witness', text).map((h) => h.kind), ['rpc']);
 });
 
 test('a price push refused by the realm stays its own problem', () => {

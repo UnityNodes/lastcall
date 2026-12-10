@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { problemsOf, nextStreaks, alertsToSend, faucetDue, journalHits, discordBody, UGNOT } from './watchlib.mjs';
+import { problemsOf, alertsToSend, faucetDue, journalHits, discordBody, UGNOT } from './watchlib.mjs';
 
 const E = process.env;
 const CFG = {
@@ -21,7 +21,7 @@ const CFG = {
     demo: { addr: E.DEMO_ADDR, floor: 8 * UGNOT, keepAbove: 60 * UGNOT },
     deploy: { addr: E.DEPLOY_ADDR, floor: 35 * UGNOT, keepAbove: 60 * UGNOT },
   },
-  repeatSec: 3600,
+  repeatSec: 4 * 3600,
   faucetEverySec: 6 * 3600,
 };
 
@@ -77,7 +77,7 @@ async function faucet(addr) {
 
 function readState() {
   try { return JSON.parse(readFileSync(CFG.state, 'utf8')); }
-  catch { return { sent: {}, streaks: {}, faucet: {} }; }
+  catch { return { sent: {}, gone: {}, streaks: {}, faucet: {} }; }
 }
 
 function writeState(s) {
@@ -93,7 +93,6 @@ async function main() {
   const rpc = await rpcState();
   const units = Object.fromEntries(CFG.units.map((u) => [u, unitState(u)]));
   const freshNow = Object.fromEntries(await Promise.all(CFG.tickers.map(async (t) => [t, await fresh(t)])));
-  const streaks = nextStreaks(prev.streaks ?? {}, freshNow);
   const named = Object.entries(CFG.keys).filter(([, k]) => k.addr);
   const balances = Object.fromEntries(await Promise.all(named.map(async ([n, k]) => [n, await balance(k.addr)])));
   const floors = Object.fromEntries(named.map(([n, k]) => [n, k.floor]));
@@ -109,16 +108,16 @@ async function main() {
     }
   }
 
-  const problems = problemsOf({ rpc, units, fresh: freshNow, balances, floors, http, journal: hits, failStreak: streaks });
-  const { send, recovered, sent } = alertsToSend(problems, prev.sent ?? {}, nowSec, CFG.repeatSec);
-  log(`rpc ${rpc.ok ? 'ok' : rpc.detail} · units ${Object.values(units).join(',')} · fresh ${CFG.tickers.map((t) => `${t}:${freshNow[t]}`).join(' ')} · ${named.map(([n]) => `${n} ${balances[n] == null ? '?' : (balances[n] / UGNOT).toFixed(1)}`).join(' · ')} · problems ${problems.length}`);
+  const problems = problemsOf({ rpc, units, fresh: freshNow, balances, floors, http, journal: hits });
+  const { send, recovered, sent, gone, streaks } = alertsToSend({ problems, streaks: prev.streaks, sent: prev.sent, gone: prev.gone, nowSec, repeatSec: CFG.repeatSec });
+  log(`rpc ${rpc.ok ? 'ok' : rpc.detail} · units ${Object.values(units).join(',')} · fresh ${CFG.tickers.map((t) => `${t}:${freshNow[t]}`).join(' ')} · ${named.map(([n]) => `${n} ${balances[n] == null ? '?' : (balances[n] / UGNOT).toFixed(1)}`).join(' · ')} · problems ${problems.length} (${send.length} sent)`);
   if ((send.length || recovered.length) && CFG.webhook) {
     const r = await fetch(CFG.webhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(discordBody(send, recovered, hostname())), signal: AbortSignal.timeout(15_000) }).catch((e) => ({ status: e.message }));
     log(`discord ${r.status}: ${send.length} new, ${recovered.length} recovered`);
   } else if (send.length) {
     log(`no webhook set; problems: ${send.map((p) => p.msg).join(' | ')}`);
   }
-  writeState({ sent, streaks, faucet: faucetTries });
+  writeState({ sent, gone, streaks, faucet: faucetTries });
 }
 
 main().catch((e) => { log(`watch failed: ${e.message}`); process.exit(1); });
