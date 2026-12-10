@@ -2,11 +2,13 @@
 // batched transaction per cycle and votes on market hours. With ROLE=keeper (the
 // default) it also writes OHLC candles for the charts and, once the desk price
 // has moved past this cycle, fills orders, closes, stops, liquidations and the
-// closed-market cuts. ROLE=quoter only quotes, for a second updater.
+// closed-market cuts. ROLE=quoter only quotes, as another updater.
 //
 // Cycles are scheduled from the desk price stamp (GetPrice ObservedAt): every
-// POLL_SEC while the market is open, POLL_CLOSED_SEC while it is closed, so all
-// updaters quote in pairs and the realm can form a price from them. Every
+// POLL_SEC while the market is open, POLL_CLOSED_SEC while it is closed. All
+// updaters quote at the same slot and stamp their quotes with it, so the realm
+// forms a price from the first quorum and a later quote for that slot adds
+// nothing. Every
 // DEMAND_SEC in between, each updater asks the Onyx indexer whether a new order
 // or close request is waiting; if so all of them quote at that same mark, so a
 // trade fills in about a minute even while the market is closed, and gas is
@@ -17,7 +19,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { loadEnv, parseRows, oldestFirst, largestFirst, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, soloPriceOk, spendEarly, nextSlot, nextQuoteAt, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
+import { loadEnv, parseRows, oldestFirst, largestFirst, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, soloPriceOk, spendEarly, nextSlot, nextQuoteAt, observationMark, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
 import { createGno } from './gno.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -366,23 +368,23 @@ async function waitForCycle(every) {
     const step = every > CFG.demandSec ? Math.min(nextSlot(Date.now(), CFG.demandSec), due) : due;
     await sleep(step - Date.now());
     stamp = (await deskStamp()) || stamp;
-    if (nextQuoteAt(step - 1, stamp, every, bound) <= step) return null;
-    if (every > CFG.pollSec && (await readOpen())) { marketOpen = true; return 'the market opened'; }
+    if (nextQuoteAt(step - 1, stamp, every, bound) <= step) return { why: null, at: step };
+    if (every > CFG.pollSec && (await readOpen())) { marketOpen = true; return { why: 'the market opened', at: step }; }
     if (!(await requested())) continue;
     const early = spendEarly(earlyAt, Math.floor(Date.now() / 1000), CFG.earlyPerHour);
     earlyAt = early.times;
     if (!early.ok) { log('a new request waits for the regular cycle: early quotes are at their hourly cap'); continue; }
     await sleep(CFG.requestLagSec * 1000);
-    return 'a new request';
+    return { why: 'a new request', at: step + CFG.requestLagSec * 1000 };
   }
 }
 
 log(`${CFG.role} starting · ${CFG.primary} checked against ${CFG.primary === 'nasdaq' ? 'yahoo' : 'nasdaq'} · every ${CFG.pollSec}s open, ${CFG.pollClosedSec}s closed, ${CFG.demandSec}s on a new request · ${CFG.tickers.join(',')} · ${CFG.pkgpath}`);
 for (;;) {
   const every = marketOpen ? CFG.pollSec : CFG.pollClosedSec;
-  const why = ENV.ONCE === '1' ? null : await waitForCycle(every);
+  const { why, at } = ENV.ONCE === '1' ? { why: null, at: null } : await waitForCycle(every);
   if (why) log(`quoting early for ${why}`);
-  const started = Math.floor(Date.now() / 1000);
+  const started = observationMark(at, Date.now());
   await cycle(started).catch((e) => log('cycle error', e.message));
   if (ENV.ONCE === '1') break;
 }

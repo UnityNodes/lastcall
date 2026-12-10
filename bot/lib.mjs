@@ -28,6 +28,8 @@ export const nextQuoteAt = (nowMs, deskStampSec, everySec, { gridSec = everySec,
   return Math.max(Math.min(slot, bound), tick);
 };
 
+export const observationMark = (markMs, nowMs) => Math.floor(Math.min(markMs ?? nowMs, nowMs) / 1000);
+
 export const observedAtOf = (raw) => Number([...(raw || '').matchAll(/\((\d+) int64\)/g)][1]?.[1] ?? 0);
 
 export const qevalInt = (raw) => Number((raw || '').match(/\((\d+) int(?:64)?\)/)?.[1] ?? 0);

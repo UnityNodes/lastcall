@@ -9,6 +9,7 @@ User=claude
 SupplementaryGroups=systemd-journal
 Environment=KEEPER_ADDR=g1xpezwgjmdrf907dvt98hsqznt3vlxz3t3es6qu
 Environment=QUOTER_ADDR=g1mzj9h5w77u9nmxwrzsu9yf5yu65sw3ueqcdaqw
+Environment=WITNESS_ADDR=g19euz6j3pp64eltwp7swd9gk6dmjpvqcz6xmja5
 Environment=DEMO_ADDR=g1ura8prpq2y899r5qdytcpdqp8yurml63q2sqwv
 Environment=DEPLOY_ADDR=g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85
 Environment=FAUCET_URL=https://faucet-agent.onyx.testnets.gno.land/fund

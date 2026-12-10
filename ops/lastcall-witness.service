@@ -1,0 +1,46 @@
+[Unit]
+Description=LastCall witness: a third price updater on gno.land onyx (Yahoo checked against Nasdaq)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=claude
+Environment=GNOKEY=/opt/lastcall/gnokey
+Environment=GNOKEY_HOME=/run/lastcall-witness
+Environment=HOME=/run/lastcall-witness
+Environment=GNOKEY_KEY=witness
+Environment=ROLE=quoter
+Environment=GNOKEY_PASS_FILE=/run/lastcall-witness/password
+Environment=KEEPER_ADDR=g19euz6j3pp64eltwp7swd9gk6dmjpvqcz6xmja5
+Environment=FAUCET_URL=https://faucet-agent.onyx.testnets.gno.land/fund
+EnvironmentFile=/etc/lastcall/pkg.env
+ExecStartPre=+/bin/sh -c 'cd /run/lastcall-witness/ && tar -xf /etc/lastcall/witness-keys.tar --no-same-owner && install -m 0400 /etc/lastcall/witness.password password && chown -R --reference=. .'
+ExecStart=/opt/lastcall/node /opt/lastcall/bot/pricebot.mjs
+Restart=always
+RestartSec=10
+RuntimeDirectory=lastcall-witness
+RuntimeDirectoryMode=0700
+UMask=0022
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelLogs=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

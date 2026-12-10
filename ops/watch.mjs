@@ -12,11 +12,12 @@ const CFG = {
   faucetUrl: E.FAUCET_URL || '',
   chainId: E.CHAIN_ID || 'onyx-1',
   state: (E.STATE_DIRECTORY || '/var/lib/lastcall-watch') + '/state.json',
-  units: ['lastcall-keeper', 'lastcall-quoter', 'lastcall-try', 'caddy'],
+  units: ['lastcall-keeper', 'lastcall-quoter', 'lastcall-witness', 'lastcall-try', 'caddy'],
   tickers: ['NVDA', 'AAPL', 'TSLA', 'MSFT', 'AMZN'],
   keys: {
     keeper: { addr: E.KEEPER_ADDR, floor: 20 * UGNOT, keepAbove: 120 * UGNOT },
     quoter: { addr: E.QUOTER_ADDR, floor: 20 * UGNOT, keepAbove: 120 * UGNOT },
+    witness: { addr: E.WITNESS_ADDR, floor: 20 * UGNOT, keepAbove: 120 * UGNOT },
     demo: { addr: E.DEMO_ADDR, floor: 8 * UGNOT, keepAbove: 60 * UGNOT },
     deploy: { addr: E.DEPLOY_ADDR, floor: 35 * UGNOT, keepAbove: 60 * UGNOT },
   },
@@ -97,7 +98,7 @@ async function main() {
   const balances = Object.fromEntries(await Promise.all(named.map(async ([n, k]) => [n, await balance(k.addr)])));
   const floors = Object.fromEntries(named.map(([n, k]) => [n, k.floor]));
   const http = { [`${CFG.site}/`]: await status(`${CFG.site}/`), [`${CFG.site}/api/try`]: await status(`${CFG.site}/api/try`) };
-  const hits = ['lastcall-keeper', 'lastcall-quoter', 'lastcall-try'].flatMap((u) => journalHits(u, journal(u)));
+  const hits = ['lastcall-keeper', 'lastcall-quoter', 'lastcall-witness', 'lastcall-try'].flatMap((u) => journalHits(u, journal(u)));
 
   const faucetTries = { ...(prev.faucet ?? {}) };
   if (CFG.faucetUrl) {

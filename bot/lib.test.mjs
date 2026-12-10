@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextQuoteAt, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly } from './lib.mjs';
+import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextQuoteAt, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly, observationMark } from './lib.mjs';
 
 test('reads env lines and strips quotes', () => {
   assert.deepEqual(loadEnv('# c\nPOLL_SEC=45\r\nKEY="a b"\nbad line\n'), { POLL_SEC: '45', KEY: 'a b' });
@@ -244,4 +244,14 @@ test('nasdaqCloseDay takes the regular close day while Nasdaq reports the overni
   assert.equal(nasdaqCloseDay({ primaryData: { lastTradeTimestamp: 'Dec 4, 2026' }, secondaryData: { lastTradeTimestamp: '' } }), 'Dec 4, 2026');
   assert.equal(nasdaqCloseDay({ primaryData: { lastTradeTimestamp: 'Dec 4, 2026' }, secondaryData: null }), 'Dec 4, 2026');
   assert.equal(nasdaqCloseDay(null), null);
+});
+
+test('every updater stamps a quote with the slot it woke for, so a third quote after a price has formed adds nothing', () => {
+  assert.equal(observationMark(1_765_290_660_000, 1_765_290_661_850), 1_765_290_660);
+  assert.equal(observationMark(1_765_290_672_000, 1_765_290_673_400), 1_765_290_672);
+});
+
+test('a quote without a slot, or a slot still ahead, is stamped with the time it was taken', () => {
+  assert.equal(observationMark(null, 1_765_290_661_850), 1_765_290_661);
+  assert.equal(observationMark(1_765_290_720_000, 1_765_290_661_850), 1_765_290_661);
 });
