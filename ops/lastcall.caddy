@@ -51,7 +51,7 @@ lastcall.unitynodes.com {
 			redir /perp.html /perps 301
 			redir /perps.html /perps 301
 			redir /index.html / 301
-			@page path_regexp page ^/(earn|portfolio|faucet|docs)\.html$
+			@page path_regexp page ^/(earn|portfolio|faucet|docs|demo)\.html$
 			redir @page /{re.page.1} 301
 			@spotQuery {
 				path /spot /perps

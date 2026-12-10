@@ -16,6 +16,7 @@ export default defineConfig({
         portfolio: page('portfolio.html'),
         faucet: page('faucet.html'),
         docs: page('docs.html'),
+        demo: page('demo.html'),
       },
     },
   },

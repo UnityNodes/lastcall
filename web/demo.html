@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>(function(){try{var t=localStorage.getItem('lastcall.theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo — LastCall</title>
+<meta name="description" content="LastCall in 1:36: a real demo trade on Gno.land's Onyx testnet, filled on the next price, then where prices come from and what happens when Wall Street is closed.">
+<meta property="og:type" content="video.other">
+<meta property="og:site_name" content="LastCall">
+<meta property="og:title" content="LastCall, in 1:36">
+<meta property="og:description" content="A real demo trade on Onyx, filled on the next price, then where prices come from and what happens when Wall Street is closed.">
+<meta property="og:url" content="https://lastcall.unitynodes.com/demo">
+<meta property="og:image" content="https://lastcall.unitynodes.com/demo/poster.jpg">
+<meta property="og:image:width" content="1920">
+<meta property="og:image:height" content="1080">
+<meta property="og:video" content="https://lastcall.unitynodes.com/demo/lastcall-demo.mp4">
+<meta property="og:video:type" content="video/mp4">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/logo-128.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/src/app.css">
+<style>
+.dhead{max-width:1320px;margin:0 auto 24px}
+.live{display:inline-flex;align-items:center;gap:8px;font:600 12px var(--mono);letter-spacing:.06em;color:var(--accent);border:1px solid var(--accent-dim);border-radius:999px;padding:5px 12px}
+.live i{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px var(--accent-dim)}
+.dhead h1{margin:14px 0 10px;font-size:clamp(34px,5vw,60px);letter-spacing:-.04em;line-height:1.02}
+.dhead h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.dhead p{margin:0;max-width:70ch;color:var(--ink-2);font-size:16px;line-height:1.55}
+.stack{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.stack span{font:600 11.5px var(--mono);letter-spacing:.05em;color:var(--ink-2);background:var(--s2);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+.dgrid{max-width:1320px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;align-items:start}
+.player{position:relative;border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--line);aspect-ratio:16/9}
+.player video{display:block;width:100%;height:100%}
+.play{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:88px;height:88px;border-radius:50%;border:0;background:var(--grad);color:#fff;cursor:pointer;display:grid;place-items:center;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+.play svg{width:34px;height:34px;margin-left:5px}
+.badge{position:absolute;left:14px;top:14px;font:600 12px var(--mono);letter-spacing:.06em;color:#fff;background:rgba(0,0,0,.6);border-radius:6px;padding:5px 9px}
+.player.started .play,.player.started .badge{display:none}
+.under{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
+.under a{text-decoration:none}
+.under .sp{flex:1}
+.under .t{font:500 13px var(--mono);color:var(--ink-3);font-variant-numeric:tabular-nums}
+.go{display:inline-flex;align-items:center;height:36px;padding:0 14px;border-radius:8px;font-weight:600;font-size:13.5px;color:var(--ink);border:1px solid var(--s4)}
+.go.main{background:var(--grad);color:#fff;border:0}
+.chap{background:var(--s1);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.chap header{display:flex;justify-content:space-between;align-items:baseline;padding:14px 16px;border-bottom:1px solid var(--line);font:600 12px var(--mono);letter-spacing:.08em;color:var(--ink-3)}
+.chap ol{list-style:none;margin:0;padding:0}
+.chap button{display:grid;grid-template-columns:52px minmax(0,1fr);gap:4px 10px;width:100%;text-align:left;padding:11px 16px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);cursor:pointer;font:inherit}
+.chap li:last-child button{border-bottom:0}
+.chap button:hover{background:var(--s2)}
+.chap button.on{background:var(--accent-dim)}
+.chap time{grid-row:span 2;font:500 13px var(--mono);color:var(--accent);padding-top:1px}
+.chap b{font-weight:600;font-size:14px}
+.chap small{color:var(--ink-3);font-size:12.5px;line-height:1.4}
+.doors{max-width:1320px;margin:44px auto 0}
+.doors h2{font-size:22px;letter-spacing:-.02em;margin:0 0 14px}
+.dcards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.dcards a{display:block;text-decoration:none;color:var(--ink);background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:18px}
+.dcards a:hover{border-color:var(--accent)}
+.dcards b{display:block;font-size:16px;margin-bottom:6px}
+.dcards span{color:var(--ink-2);font-size:13.5px;line-height:1.5}
+.dcards i{display:block;margin-top:12px;font:600 12.5px var(--mono);font-style:normal;color:var(--accent)}
+@media (max-width:900px){.dgrid,.dcards{grid-template-columns:minmax(0,1fr)}.play{width:68px;height:68px}}
+</style>
+</head>
+<body>
+<header id="top"></header>
+<main class="page">
+  <section class="dhead">
+    <span class="live"><i></i>LIVE ON GNO.LAND ONYX TESTNET</span>
+    <h1>LastCall, <em>in 1:36</em></h1>
+    <p>A real trade on Onyx: the demo wallet opens a $100, 2× NVDA long, the realm fills it on the first price after the order and closes it the same way, with the block and transaction on screen. Then where prices come from, what the desk does while Wall Street is closed, and the pool behind it. Recorded on the live site on 10 December 2026; the two waits for the next price are sped up 8×.</p>
+    <div class="stack"><span>GNO 1.8.0</span><span>ONYX-1</span><span>GRC20</span><span>ADENA</span><span>GNOMCP</span><span>GNOWEB RENDER</span></div>
+  </section>
+  <section class="dgrid">
+    <div>
+      <div class="player" id="player">
+        <video id="vid" controls preload="metadata" playsinline poster="/demo/poster.jpg">
+          <source src="/demo/lastcall-demo.mp4" type="video/mp4">
+          <track kind="chapters" src="/demo/chapters.vtt" srclang="en" label="Chapters" default>
+        </video>
+        <button class="play" id="play" aria-label="Play the demo"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+        <span class="badge">1:36 · SOUND ON</span>
+      </div>
+      <div class="under">
+        <a class="go main" href="/perps#try">Try without a wallet</a>
+        <a class="go" href="https://onyx.testnets.gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10" rel="noopener">Open the realm</a>
+        <a class="go" href="/demo/lastcall-demo.mp4" download>Download the mp4</a>
+        <span class="sp"></span><span class="t" id="clock">0:00 / 1:36</span>
+      </div>
+    </div>
+    <aside class="chap" aria-label="Chapters">
+      <header><span>CHAPTERS</span><span>9 · 1:36</span></header>
+      <ol id="chapters">
+        <li><button data-t="0"><time>0:00</time><b>The desk</b><small>Spot and perps on five US stocks, one realm on Onyx, test money.</small></button></li>
+        <li><button data-t="9.47"><time>0:09</time><b>Last call</b><small>Every quote counts down; a price ten minutes old stops every trade.</small></button></li>
+        <li><button data-t="19.87"><time>0:19</time><b>Try without a wallet</b><small>The demo wallet places a real $100, 2× NVDA long on Onyx.</small></button></li>
+        <li><button data-t="34.6"><time>0:34</time><b>Filled on the next price</b><small>Position #10 fills on the first price after the order; block and tx on screen.</small></button></li>
+        <li><button data-t="39.67"><time>0:39</time><b>Close</b><small>The close waits for the next price too; entry, exit and the result after fees.</small></button></li>
+        <li><button data-t="54.7"><time>0:54</time><b>Three updaters, two must agree</b><small>The realm on gnoweb: prices, the 600-second limit and the updater keys.</small></button></li>
+        <li><button data-t="66.5"><time>1:06</time><b>When Wall Street is closed</b><small>Spot waits for the open; perps at 2×, $2,500 per account, $25,000 per side.</small></button></li>
+        <li><button data-t="78.7"><time>1:18</time><b>Earn</b><small>The pool that backs the desk and earns its fees.</small></button></li>
+        <li><button data-t="86.1"><time>1:26</time><b>Agents and links</b><small>An agent traded an earlier version through gnomcp with no LastCall code; app, realm and code.</small></button></li>
+      </ol>
+    </aside>
+  </section>
+  <section class="doors">
+    <h2>Three doors into the live desk</h2>
+    <div class="dcards">
+      <a href="/perps#try"><b>Make one real trade</b><span>No wallet, no sign-up: the demo wallet opens a $100, 2× position on Onyx and shows the block.</span><i>Perps → Try a long</i></a>
+      <a href="/faucet"><b>Trade with your own wallet</b><span>Get GNOT for gas and test USD, then buy a stock token on Spot or open a perp up to 10×.</span><i>Faucet → Spot</i></a>
+      <a href="https://onyx.testnets.gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10" rel="noopener"><b>Read the realm</b><span>Prices, the desk's reserve, open positions and the updater keys, rendered by the realm itself on gnoweb.</span><i>gnoweb → lastcall/v10</i></a>
+    </div>
+  </section>
+</main>
+<script type="module" src="/src/demo.js"></script>
+</body>
+</html>

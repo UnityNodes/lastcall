@@ -6,7 +6,7 @@ import { initFavicon } from './favicon.js';
 import { mountSwitch } from './theme.js';
 
 const LOGO = '<img src="/logo-128.png" alt="" width="26" height="26" style="object-fit:contain">';
-const NAV = [['/spot', 'Spot'], ['/perps', 'Perps'], ['/earn', 'Earn'], ['/portfolio', 'Portfolio'], ['/faucet', 'Faucet'], ['/docs', 'Docs']];
+const NAV = [['/spot', 'Spot'], ['/perps', 'Perps'], ['/earn', 'Earn'], ['/portfolio', 'Portfolio'], ['/faucet', 'Faucet'], ['/docs', 'Docs'], ['/demo', 'Demo']];
 
 export function mountHeader(active) {
   const el = document.getElementById('top');

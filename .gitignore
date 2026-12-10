@@ -15,3 +15,6 @@ JUDGING.md
 .stage/
 bot/data/
 tools/gnomcp/.run/
+
+# demo video master lives in local/; served from web/public/demo
+web/public/demo/*.mp4
