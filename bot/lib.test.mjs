@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextQuoteAt, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly, observationMark } from './lib.mjs';
+import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextQuoteAt, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly, observationMark, wakeForSession } from './lib.mjs';
 
 test('reads env lines and strips quotes', () => {
   assert.deepEqual(loadEnv('# c\nPOLL_SEC=45\r\nKEY="a b"\nbad line\n'), { POLL_SEC: '45', KEY: 'a b' });
@@ -254,4 +254,17 @@ test('every updater stamps a quote with the slot it woke for, so a third quote a
 test('a quote without a slot, or a slot still ahead, is stamped with the time it was taken', () => {
   assert.equal(observationMark(null, 1_765_290_661_850), 1_765_290_661);
   assert.equal(observationMark(1_765_290_720_000, 1_765_290_661_850), 1_765_290_661);
+});
+
+test('an updater on the closed cadence wakes once the regular session it fetched has started', () => {
+  const period = { start: 1_765_377_000, end: 1_765_400_400 };
+  assert.equal(wakeForSession(period, 1_765_376_990, 0), false);
+  assert.equal(wakeForSession(period, 1_765_377_000, 0), true);
+  assert.equal(wakeForSession(period, 1_765_377_030, 1_765_377_000), false);
+  assert.equal(wakeForSession(period, 1_765_400_400, 0), false);
+});
+
+test('without a trading period there is nothing to wake for', () => {
+  assert.equal(wakeForSession(null, 1_765_377_000, 0), false);
+  assert.equal(wakeForSession({}, 1_765_377_000, 0), false);
 });

@@ -19,7 +19,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { loadEnv, parseRows, oldestFirst, largestFirst, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, soloPriceOk, spendEarly, nextSlot, nextQuoteAt, observationMark, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
+import { loadEnv, parseRows, oldestFirst, largestFirst, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, soloPriceOk, spendEarly, wakeForSession, nextSlot, nextQuoteAt, observationMark, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
 import { createGno } from './gno.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -242,13 +242,15 @@ async function fetchTicker(ticker, prev, wantDaily) {
     const desk = await deskValueOf(ticker);
     if (!soloPriceOk(checked, desk, CFG.soloMaxMove)) { log(`${ticker}: only one source answered and $${checked} is far from the desk's $${desk}, skipping`); checked = null; }
   }
-  return { price: checked, open, candles: { i: intra || prev?.i || [], d: daily || prev?.d || [] } };
+  return { price: checked, open, period, candles: { i: intra || prev?.i || [], d: daily || prev?.d || [] } };
 }
 
 let store = loadStore();
 let lastDaily = 0;
 let lastVote = null;
 let marketOpen = true;
+let session = null;
+let wokeFor = 0;
 
 async function recordedVote() {
   if (!CFG.address) return lastVote;
@@ -307,6 +309,7 @@ async function cycle(started) {
     store = { candles: { ...store.candles, [ticker]: got.candles }, live: got.price == null ? store.live : { ...store.live, [ticker]: got.price } };
     if (got.price != null) prices[ticker] = Math.round(got.price * MICRO);
     open ??= got.open;
+    if (got.period?.start > 0) session = got.period;
     await sleep(1200);
   }
   if (wantDaily) lastDaily = started;
@@ -369,6 +372,7 @@ async function waitForCycle(every) {
     await sleep(step - Date.now());
     stamp = (await deskStamp()) || stamp;
     if (nextQuoteAt(step - 1, stamp, every, bound) <= step) return { why: null, at: step };
+    if (every > CFG.pollSec && wakeForSession(session, Math.floor(step / 1000), wokeFor)) { wokeFor = session.start; return { why: 'the regular session started', at: step }; }
     if (every > CFG.pollSec && (await readOpen())) { marketOpen = true; return { why: 'the market opened', at: step }; }
     if (!(await requested())) continue;
     const early = spendEarly(earlyAt, Math.floor(Date.now() / 1000), CFG.earlyPerHour);
