@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { problemsOf, alertsToSend, faucetDue, journalHits, discordBody, UGNOT } from './watchlib.mjs';
+import { problemsOf, alertsToSend, ONYX_ALERT_AFTER, faucetDue, journalHits, discordBody, UGNOT } from './watchlib.mjs';
 
 test('a healthy desk has no problems', () => {
   const p = problemsOf({
@@ -35,11 +35,23 @@ test('a stale price alerts only on the second stale check in a row', () => {
   assert.deepEqual(problemsOf({ fresh: { NVDA: null } }), []);
 });
 
-test('a short Onyx outage stays quiet and a long one alerts once', () => {
+test('an Onyx outage alerts only after two hours and once', () => {
   const down = problemsOf({ rpc: { ok: false, detail: 'status 502' }, balances: { demo: null } });
-  assert.deepEqual(run([down, down, down, []]).log.flatMap((c) => [...c.send, ...c.recovered]), []);
-  const long = run([down, down, down, down, down, down]).log;
-  assert.deepEqual(long.map((c) => c.send), [[], [], [], ['rpc'], [], []]);
+  const short = run([...Array(ONYX_ALERT_AFTER - 1).fill(down), [], []]).log;
+  assert.deepEqual(short.flatMap((c) => [...c.send, ...c.recovered]), []);
+  const long = run(Array(ONYX_ALERT_AFTER + 2).fill(down)).log;
+  assert.deepEqual(long.flatMap((c) => c.send), ['rpc']);
+  assert.ok(ONYX_ALERT_AFTER * 5 >= 120);
+});
+
+test('a stale price, unreadable balance or refused push during or just after an Onyx outage stays quiet', () => {
+  const hits = journalHits('lastcall-quoter', 'x: 2026-12-08T10:00:00Z SetPrices failed (try 3/3): Data: unauthorized error');
+  const during = problemsOf({ rpc: { ok: false, detail: 'status 502' }, fresh: { NVDA: false }, balances: { demo: null }, journal: hits });
+  assert.deepEqual(during.map((p) => p.key), ['rpc']);
+  const after = problemsOf({ rpc: { ok: true }, fresh: { NVDA: false }, balances: { demo: null }, journal: hits, onyxRecent: true });
+  assert.deepEqual(after, []);
+  const calm = problemsOf({ rpc: { ok: true }, fresh: { NVDA: false }, balances: { demo: null }, journal: hits });
+  assert.deepEqual(calm.map((p) => p.key), ['fresh:NVDA', 'bal:demo', 'log:lastcall-quoter:setprices']);
 });
 
 test('a recovery is reported after two clean checks and a blip does not re-alert', () => {
@@ -114,7 +126,7 @@ test('an unreachable Onyx RPC raises one problem instead of one per key and per 
     journal: hits,
   });
   assert.deepEqual(p.map((x) => x.key), ['rpc']);
-  assert.match(p[0].msg, /Onyx RPC is down or the chain is behind \(status 502\)/);
+  assert.match(p[0].msg, /Onyx RPC has been down or the chain behind for hours \(status 502\)/);
 });
 
 test('RPC errors left in the bot journal still fold into the RPC problem once the RPC answers again', () => {

@@ -1,31 +1,33 @@
 export const UGNOT = 1_000_000;
 export const CLEAR_AFTER = 2;
-const AFTER = { rpc: 4, unit: 2, fresh: 2, unreadable: 3, low: 1, http: 2, log: 3 };
+export const ONYX_ALERT_AFTER = 24;
+const AFTER = { rpc: ONYX_ALERT_AFTER, unit: 2, fresh: 2, unreadable: 3, low: 1, http: 2, log: 3 };
 
-export function problemsOf({ rpc = { ok: true }, units = {}, fresh = {}, balances = {}, floors = {}, http = {}, journal = [] }) {
+export function problemsOf({ rpc = { ok: true }, units = {}, fresh = {}, balances = {}, floors = {}, http = {}, journal = [], onyxRecent = false }) {
   const out = [];
   const rpcLines = journal.filter((l) => l.kind === 'rpc');
   const rpcDown = rpc.ok === false || rpcLines.length > 0;
   if (rpcDown) {
     const detail = rpc.ok === false ? rpc.detail : rpcLines[0].text;
-    out.push({ key: 'rpc', after: AFTER.rpc, msg: `Onyx RPC is down or the chain is behind (${detail}): balances, prices and fills wait for it` });
+    out.push({ key: 'rpc', after: AFTER.rpc, msg: `Onyx RPC has been down or the chain behind for hours (${detail}): balances, prices and fills wait for it` });
   }
+  const blameOnyx = rpcDown || onyxRecent;
   for (const [unit, state] of Object.entries(units)) {
     if (state !== 'active') out.push({ key: `unit:${unit}`, after: AFTER.unit, msg: `${unit} is ${state}` });
   }
   for (const [ticker, ok] of Object.entries(fresh)) {
-    if (ok === false) out.push({ key: `fresh:${ticker}`, after: AFTER.fresh, msg: `${ticker}: desk price is stale (last call passed)` });
+    if (ok === false && !blameOnyx) out.push({ key: `fresh:${ticker}`, after: AFTER.fresh, msg: `${ticker}: desk price is stale (last call passed)` });
   }
   for (const [name, ugnot] of Object.entries(balances)) {
     const floor = floors[name];
-    if (ugnot == null && rpcDown) continue;
+    if (ugnot == null && blameOnyx) continue;
     if (ugnot == null) out.push({ key: `bal:${name}`, after: AFTER.unreadable, msg: `${name}: balance unreadable` });
     else if (floor != null && ugnot < floor) out.push({ key: `bal:${name}`, after: AFTER.low, msg: `${name}: ${(ugnot / UGNOT).toFixed(2)} GNOT, below ${(floor / UGNOT).toFixed(0)}` });
   }
   for (const [url, code] of Object.entries(http)) {
     if (code !== 200) out.push({ key: `http:${url}`, after: AFTER.http, msg: `${url} answered ${code ?? 'nothing'}` });
   }
-  for (const line of journal.filter((l) => l.kind !== 'rpc')) out.push({ key: `log:${line.unit}:${line.kind}`, after: AFTER.log, msg: `${line.unit}: ${line.text}` });
+  for (const line of journal.filter((l) => l.kind !== 'rpc' && !(blameOnyx && l.kind === 'setprices'))) out.push({ key: `log:${line.unit}:${line.kind}`, after: AFTER.log, msg: `${line.unit}: ${line.text}` });
   return out;
 }
 

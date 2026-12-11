@@ -22,6 +22,7 @@ const CFG = {
     deploy: { addr: E.DEPLOY_ADDR, floor: 35 * UGNOT, keepAbove: 60 * UGNOT },
   },
   repeatSec: 4 * 3600,
+  onyxQuietSec: 30 * 60,
   faucetEverySec: 6 * 3600,
 };
 
@@ -77,7 +78,7 @@ async function faucet(addr) {
 
 function readState() {
   try { return JSON.parse(readFileSync(CFG.state, 'utf8')); }
-  catch { return { sent: {}, gone: {}, streaks: {}, faucet: {} }; }
+  catch { return { sent: {}, gone: {}, streaks: {}, faucet: {}, onyxAt: 0 }; }
 }
 
 function writeState(s) {
@@ -108,7 +109,9 @@ async function main() {
     }
   }
 
-  const problems = problemsOf({ rpc, units, fresh: freshNow, balances, floors, http, journal: hits });
+  const onyxRecent = nowSec - (prev.onyxAt ?? 0) < CFG.onyxQuietSec;
+  const problems = problemsOf({ rpc, units, fresh: freshNow, balances, floors, http, journal: hits, onyxRecent });
+  const onyxAt = problems.some((p) => p.key === 'rpc') ? nowSec : prev.onyxAt ?? 0;
   const { send, recovered, sent, gone, streaks } = alertsToSend({ problems, streaks: prev.streaks, sent: prev.sent, gone: prev.gone, nowSec, repeatSec: CFG.repeatSec });
   log(`rpc ${rpc.ok ? 'ok' : rpc.detail} · units ${Object.values(units).join(',')} · fresh ${CFG.tickers.map((t) => `${t}:${freshNow[t]}`).join(' ')} · ${named.map(([n]) => `${n} ${balances[n] == null ? '?' : (balances[n] / UGNOT).toFixed(1)}`).join(' · ')} · problems ${problems.length} (${send.length} sent)`);
   if ((send.length || recovered.length) && CFG.webhook) {
@@ -117,7 +120,7 @@ async function main() {
   } else if (send.length) {
     log(`no webhook set; problems: ${send.map((p) => p.msg).join(' | ')}`);
   }
-  writeState({ sent, gone, streaks, faucet: faucetTries });
+  writeState({ sent, gone, streaks, faucet: faucetTries, onyxAt });
 }
 
 main().catch((e) => { log(`watch failed: ${e.message}`); process.exit(1); });
