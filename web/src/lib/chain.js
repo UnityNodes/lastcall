@@ -14,6 +14,7 @@ export const NET = {
   name: "Onyx testnet",
 };
 import { MARKETS, symbolOf, knownTicker, BAND, SPOT_FEE, MAX_WAITING, refundReason } from "./markets.js";
+import { nextRpcHealth } from './rpchealth.js';
 export { MARKETS, symbolOf, knownTicker, BAND, SPOT_FEE, MAX_WAITING, refundReason };
 const MICRO = 1_000_000;
 const GAS = { wanted: 40_000_000, fee: 48_000 };
@@ -24,11 +25,26 @@ const microUp = (usd) => String(Math.ceil(Math.round(usd * MICRO * 1000) / 1000)
 const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
 const unb64 = (s) => decodeURIComponent(escape(atob(s)));
 
+const RPC_TIMEOUT_MS = 12000;
+let rpcHealth = { fails: 0, down: false };
+const rpcListeners = new Set();
+export const onRpcHealth = (fn) => { rpcListeners.add(fn); fn(rpcHealth); return () => rpcListeners.delete(fn); };
+function noteRpc(ok) {
+  const next = nextRpcHealth(rpcHealth, ok);
+  const changed = next.down !== rpcHealth.down;
+  rpcHealth = next;
+  if (changed) rpcListeners.forEach((fn) => fn(rpcHealth));
+}
+
 async function abci(path, data) {
   const body = { jsonrpc: "2.0", id: "1", method: "abci_query",
     params: { path, data: b64(data), height: "0", prove: false } };
-  const r = await fetch(NET.rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  const j = await r.json();
+  let j;
+  try {
+    const r = await fetch(NET.rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) });
+    j = await r.json();
+  } catch (e) { noteRpc(false); throw e; }
+  noteRpc(!!j?.result?.response);
   const resp = j?.result?.response;
   const rb = resp?.ResponseBase;
   if (!rb) throw new Error("rpc: no response");

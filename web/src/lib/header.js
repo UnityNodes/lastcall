@@ -1,6 +1,6 @@
 // Shared top bar, Adena connect and toasts for every app page. All chain access is Gno (Onyx testnet)
 // through chain.js — no EVM, no desk server.
-import { connect, disconnect, onWallet, wallet, hasWallet, WALLETS } from './chain.js';
+import { connect, disconnect, onWallet, onRpcHealth, wallet, hasWallet, WALLETS } from './chain.js';
 import { short, esc } from './format.js';
 import { initFavicon } from './favicon.js';
 import { mountSwitch } from './theme.js';
@@ -23,6 +23,7 @@ export function mountHeader(active) {
   mb.onclick = (e) => { e.stopPropagation(); mn.hidden = !mn.hidden; mb.setAttribute('aria-expanded', String(!mn.hidden)); };
   document.addEventListener('click', (e) => { if (!e.target.closest('#mnav')) { mn.hidden = true; mb.setAttribute('aria-expanded', 'false'); } });
   onWallet(renderWallet);
+  mountRpcBanner(el, active);
   initFavicon();
   if (!document.getElementById('toast')) document.body.insertAdjacentHTML('beforeend', '<div class="toast" id="toast" role="status" hidden></div>');
   if (!document.getElementById('wm-style')) {
@@ -38,6 +39,19 @@ export function mountHeader(active) {
 .wallet-menu .wm-retry{margin-top:5px;padding:9px;border-radius:9px;background:var(--accent);color:#fff;font-size:13px;font-weight:600;width:100%}`;
     document.head.appendChild(s);
   }
+}
+
+function mountRpcBanner(top, active) {
+  if (document.getElementById('rpcdown')) return;
+  top.insertAdjacentHTML('afterend', `<div class="rpcdown" id="rpcdown" role="status" hidden><b>Onyx testnet is not answering right now.</b> Prices, balances and orders show once it is back; this page keeps retrying.${active === 'Demo' ? '' : ' Meanwhile <a href="/demo">the 1:37 video</a> shows the desk working.'}</div>`);
+  if (!document.getElementById('rpcdown-style')) {
+    const s = document.createElement('style');
+    s.id = 'rpcdown-style';
+    s.textContent = '.rpcdown{margin:10px auto 0;max-width:min(1180px,calc(100vw - 24px));padding:10px 14px;border-radius:10px;background:var(--warn-bg);border:1px solid var(--warn);color:var(--ink);font-size:13px;line-height:1.45}.rpcdown b{font-weight:600}.rpcdown a{color:var(--accent);font-weight:600}';
+    document.head.appendChild(s);
+  }
+  const bar = document.getElementById('rpcdown');
+  onRpcHealth((h) => { bar.hidden = !h.down; });
 }
 
 function renderWallet(w) {
