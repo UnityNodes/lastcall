@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { problemsOf, alertsToSend, ONYX_ALERT_AFTER, faucetDue, journalHits, discordBody, UGNOT } from './watchlib.mjs';
+import { problemsOf, alertsToSend, sessionOpen, ONYX_ALERT_AFTER, faucetDue, journalHits, discordBody, UGNOT } from './watchlib.mjs';
 
 test('a healthy desk has no problems', () => {
   const p = problemsOf({
@@ -152,4 +152,26 @@ test('a price push refused by the realm stays its own problem', () => {
   const hits = journalHits('lastcall-quoter', 'x: 2026-12-08T10:00:00Z SetPrices failed (try 3/3): desk: quote too old');
   assert.deepEqual(hits.map((h) => h.kind), ['setprices']);
   assert.deepEqual(problemsOf({ rpc: { ok: true }, journal: hits }).map((x) => x.key), ['log:lastcall-quoter:setprices']);
+});
+
+test('a desk that missed the open or the close alerts after two checks while Onyx is calm', () => {
+  const missedOpen = problemsOf({ market: { session: true, open: false } });
+  assert.deepEqual(missedOpen.map((p) => p.key), ['market']);
+  assert.match(missedOpen[0].msg, /open votes did not land/);
+  assert.match(problemsOf({ market: { session: false, open: true } })[0].msg, /close votes did not land/);
+  assert.deepEqual(run([missedOpen, missedOpen]).log.map((c) => c.send), [[], ['market']]);
+});
+
+test('the desk market state is not judged while Onyx is down or the session is unknown', () => {
+  assert.deepEqual(problemsOf({ market: { session: true, open: false }, onyxRecent: true }), []);
+  assert.deepEqual(problemsOf({ market: { session: null, open: false } }), []);
+  assert.deepEqual(problemsOf({ market: { session: true, open: true } }), []);
+});
+
+test('the US session is read from the regular trading period', () => {
+  const period = { start: 1000, end: 24400 };
+  assert.equal(sessionOpen(period, 999), false);
+  assert.equal(sessionOpen(period, 1000), true);
+  assert.equal(sessionOpen(period, 24400), false);
+  assert.equal(sessionOpen(null, 1000), null);
 });

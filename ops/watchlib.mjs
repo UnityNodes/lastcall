@@ -1,9 +1,9 @@
 export const UGNOT = 1_000_000;
 export const CLEAR_AFTER = 2;
 export const ONYX_ALERT_AFTER = 24;
-const AFTER = { rpc: ONYX_ALERT_AFTER, unit: 2, fresh: 2, unreadable: 3, low: 1, http: 2, log: 3 };
+const AFTER = { market: 2, rpc: ONYX_ALERT_AFTER, unit: 2, fresh: 2, unreadable: 3, low: 1, http: 2, log: 3 };
 
-export function problemsOf({ rpc = { ok: true }, units = {}, fresh = {}, balances = {}, floors = {}, http = {}, journal = [], onyxRecent = false }) {
+export function problemsOf({ rpc = { ok: true }, units = {}, fresh = {}, balances = {}, floors = {}, http = {}, journal = [], market = {}, onyxRecent = false }) {
   const out = [];
   const rpcLines = journal.filter((l) => l.kind === 'rpc');
   const rpcDown = rpc.ok === false || rpcLines.length > 0;
@@ -12,6 +12,9 @@ export function problemsOf({ rpc = { ok: true }, units = {}, fresh = {}, balance
     out.push({ key: 'rpc', after: AFTER.rpc, msg: `Onyx RPC has been down or the chain behind for hours (${detail}): balances, prices and fills wait for it` });
   }
   const blameOnyx = rpcDown || onyxRecent;
+  if (!blameOnyx && market.session != null && market.open != null && market.session !== market.open) {
+    out.push({ key: 'market', after: AFTER.market, msg: market.session ? 'the US session is open but the desk market is still closed: the open votes did not land' : 'the US session is closed but the desk market is still open: the close votes did not land' });
+  }
   for (const [unit, state] of Object.entries(units)) {
     if (state !== 'active') out.push({ key: `unit:${unit}`, after: AFTER.unit, msg: `${unit} is ${state}` });
   }
@@ -29,6 +32,11 @@ export function problemsOf({ rpc = { ok: true }, units = {}, fresh = {}, balance
   }
   for (const line of journal.filter((l) => l.kind !== 'rpc' && !(blameOnyx && l.kind === 'setprices'))) out.push({ key: `log:${line.unit}:${line.kind}`, after: AFTER.log, msg: `${line.unit}: ${line.text}` });
   return out;
+}
+
+export function sessionOpen(period, nowSec) {
+  if (!(period?.start > 0 && period?.end > period.start)) return null;
+  return nowSec >= period.start && nowSec < period.end;
 }
 
 export function alertsToSend({ problems, streaks = {}, sent = {}, gone = {}, nowSec, repeatSec, clearAfter = CLEAR_AFTER }) {

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { problemsOf, alertsToSend, faucetDue, journalHits, discordBody, UGNOT } from './watchlib.mjs';
+import { problemsOf, alertsToSend, sessionOpen, faucetDue, journalHits, discordBody, UGNOT } from './watchlib.mjs';
 
 const E = process.env;
 const CFG = {
@@ -39,6 +39,18 @@ async function abci(path, text) {
 async function fresh(ticker) {
   try { return /\(true bool\)/.test(await abci('vm/qeval', `${CFG.pkgpath}.IsFresh("${ticker}")`)); }
   catch { return null; }
+}
+
+async function deskOpen() {
+  try { return /\(true bool\)/.test(await abci('vm/qeval', `${CFG.pkgpath}.IsMarketOpen()`)); }
+  catch { return null; }
+}
+
+async function usSession(nowSec) {
+  try {
+    const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/NVDA?interval=1d&range=1d', { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15_000) });
+    return r.ok ? sessionOpen((await r.json())?.chart?.result?.[0]?.meta?.currentTradingPeriod?.regular, nowSec) : null;
+  } catch { return null; }
 }
 
 async function balance(addr) {
@@ -109,11 +121,12 @@ async function main() {
     }
   }
 
+  const market = { session: await usSession(nowSec), open: await deskOpen() };
   const onyxRecent = nowSec - (prev.onyxAt ?? 0) < CFG.onyxQuietSec;
-  const problems = problemsOf({ rpc, units, fresh: freshNow, balances, floors, http, journal: hits, onyxRecent });
+  const problems = problemsOf({ rpc, units, fresh: freshNow, balances, floors, http, journal: hits, market, onyxRecent });
   const onyxAt = problems.some((p) => p.key === 'rpc') ? nowSec : prev.onyxAt ?? 0;
   const { send, recovered, sent, gone, streaks } = alertsToSend({ problems, streaks: prev.streaks, sent: prev.sent, gone: prev.gone, nowSec, repeatSec: CFG.repeatSec });
-  log(`rpc ${rpc.ok ? 'ok' : rpc.detail} · units ${Object.values(units).join(',')} · fresh ${CFG.tickers.map((t) => `${t}:${freshNow[t]}`).join(' ')} · ${named.map(([n]) => `${n} ${balances[n] == null ? '?' : (balances[n] / UGNOT).toFixed(1)}`).join(' · ')} · problems ${problems.length} (${send.length} sent)`);
+  log(`rpc ${rpc.ok ? 'ok' : rpc.detail} · units ${Object.values(units).join(',')} · fresh ${CFG.tickers.map((t) => `${t}:${freshNow[t]}`).join(' ')} · ${named.map(([n]) => `${n} ${balances[n] == null ? '?' : (balances[n] / UGNOT).toFixed(1)}`).join(' · ')} · session ${market.session} desk ${market.open} · problems ${problems.length} (${send.length} sent)`);
   if ((send.length || recovered.length) && CFG.webhook) {
     const r = await fetch(CFG.webhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(discordBody(send, recovered, hostname())), signal: AbortSignal.timeout(15_000) }).catch((e) => ({ status: e.message }));
     log(`discord ${r.status}: ${send.length} new, ${recovered.length} recovered`);
