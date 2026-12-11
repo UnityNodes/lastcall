@@ -13,7 +13,7 @@ test('every inline script gets its own hash and scripts with src do not', () => 
 test('the policy allows only the desk, the gno endpoints and pinned script paths', () => {
   const csp = policy(["'sha256-abc='", "'sha256-abc='"]);
   assert.equal(csp.match(/'sha256-abc='/g).length, 1);
-  assert.match(csp, /connect-src 'self' https:\/\/rpc\.onyx\.testnets\.gno\.land https:\/\/indexer\.onyx\.testnets\.gno\.land;/);
+  assert.match(csp, /connect-src 'self' https:\/\/rpc\.onyx\.testnets\.gno\.land https:\/\/gno-onyx-rpc\.bonynode\.online https:\/\/indexer\.onyx\.testnets\.gno\.land;/);
   assert.match(csp, /frame-ancestors 'none'/);
   assert.doesNotMatch(csp, /unsafe-eval|script-src[^;]*unsafe-inline/);
 });

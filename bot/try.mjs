@@ -7,7 +7,7 @@
 import http from 'node:http';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { createGno } from './gno.mjs';
-import { qevalString, qevalInt, parseRows, parseUgnot, shouldTopUp } from './lib.mjs';
+import { qevalString, qevalInt, parseRows, parseUgnot, shouldTopUp, remotesOf } from './lib.mjs';
 import { parseOpen, parseClose, clientBucket, holdsKey, otherSideTaken, closedRoom, takeSlot, demoSize, parseTx, adopt, expired, newKey, sameKey, claimer, settle } from './trylib.mjs';
 
 const E = process.env;
@@ -36,7 +36,7 @@ const gno = createGno({
   home: need('GNOKEY_HOME'),
   pass: readFileSync(need('GNOKEY_PASS_FILE'), 'utf8').trim(),
   key: E.GNOKEY_KEY || 'trader',
-  remote: E.REMOTE || 'https://rpc.onyx.testnets.gno.land:443',
+  remotes: remotesOf(E),
   chainId: E.CHAINID || 'onyx-1',
   pkgpath: need('PKGPATH'),
 });

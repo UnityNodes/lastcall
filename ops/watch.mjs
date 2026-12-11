@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { hostname } from 'node:os';
+import { ONYX_REMOTES } from '../bot/lib.mjs';
 import { problemsOf, alertsToSend, sessionOpen, faucetDue, journalHits, discordBody, UGNOT } from './watchlib.mjs';
 
 const E = process.env;
 const CFG = {
-  remote: E.RPC || 'https://rpc.onyx.testnets.gno.land:443',
+  remotes: E.RPC ? E.RPC.split(',').map((r) => r.trim()).filter(Boolean) : ONYX_REMOTES,
   pkgpath: E.PKGPATH,
   site: E.SITE || 'https://lastcall.unitynodes.com',
   webhook: E.DISCORD_WEBHOOK || '',
@@ -28,9 +29,11 @@ const CFG = {
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
+let remote = CFG.remotes[0];
+
 async function abci(path, text) {
   const body = { jsonrpc: '2.0', id: '1', method: 'abci_query', params: { path, data: Buffer.from(text).toString('base64'), height: '0', prove: false } };
-  const r = await fetch(CFG.remote, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
+  const r = await fetch(remote, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
   const rb = (await r.json())?.result?.response?.ResponseBase;
   if (!rb || rb.Error) throw new Error(rb?.Log || 'rpc: no response');
   return rb.Data ? Buffer.from(rb.Data, 'base64').toString('utf8') : '';
@@ -59,11 +62,19 @@ async function balance(addr) {
   catch { return null; }
 }
 
-async function rpcState() {
+async function probe(url) {
   try {
-    const r = await fetch(CFG.remote.replace(/\/$/, '') + '/status', { signal: AbortSignal.timeout(15_000) });
-    return r.status === 200 ? { ok: true } : { ok: false, detail: `status ${r.status}` };
-  } catch (e) { return { ok: false, detail: e.message.slice(0, 80) }; }
+    const r = await fetch(url.replace(/\/$/, '') + '/status', { signal: AbortSignal.timeout(15_000) });
+    return r.status === 200 ? { url, ok: true } : { url, ok: false, detail: `status ${r.status}` };
+  } catch (e) { return { url, ok: false, detail: e.message.slice(0, 80) }; }
+}
+
+async function rpcState() {
+  const all = await Promise.all(CFG.remotes.map(probe));
+  const live = all.find((p) => p.ok);
+  if (live) remote = live.url;
+  const down = all.filter((p) => !p.ok).map((p) => `${new URL(p.url).hostname} ${p.detail}`);
+  return live ? { ok: true, down } : { ok: false, detail: down.join('; ') };
 }
 
 async function status(url) {
@@ -126,7 +137,7 @@ async function main() {
   const problems = problemsOf({ rpc, units, fresh: freshNow, balances, floors, http, journal: hits, market, onyxRecent });
   const onyxAt = problems.some((p) => p.key === 'rpc') ? nowSec : prev.onyxAt ?? 0;
   const { send, recovered, sent, gone, streaks } = alertsToSend({ problems, streaks: prev.streaks, sent: prev.sent, gone: prev.gone, nowSec, repeatSec: CFG.repeatSec });
-  log(`rpc ${rpc.ok ? 'ok' : rpc.detail} · units ${Object.values(units).join(',')} · fresh ${CFG.tickers.map((t) => `${t}:${freshNow[t]}`).join(' ')} · ${named.map(([n]) => `${n} ${balances[n] == null ? '?' : (balances[n] / UGNOT).toFixed(1)}`).join(' · ')} · session ${market.session} desk ${market.open} · problems ${problems.length} (${send.length} sent)`);
+  log(`rpc ${rpc.ok ? `ok via ${new URL(remote).hostname}${rpc.down.length ? ` (down: ${rpc.down.join('; ')})` : ''}` : rpc.detail} · units ${Object.values(units).join(',')} · fresh ${CFG.tickers.map((t) => `${t}:${freshNow[t]}`).join(' ')} · ${named.map(([n]) => `${n} ${balances[n] == null ? '?' : (balances[n] / UGNOT).toFixed(1)}`).join(' · ')} · session ${market.session} desk ${market.open} · problems ${problems.length} (${send.length} sent)`);
   if ((send.length || recovered.length) && CFG.webhook) {
     const r = await fetch(CFG.webhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(discordBody(send, recovered, hostname())), signal: AbortSignal.timeout(15_000) }).catch((e) => ({ status: e.message }));
     log(`discord ${r.status}: ${send.length} new, ${recovered.length} recovered`);

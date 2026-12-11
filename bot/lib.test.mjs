@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextQuoteAt, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly, observationMark, wakeForSession, openVoteOwed } from './lib.mjs';
+import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextQuoteAt, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly, observationMark, wakeForSession, openVoteOwed, remotesOf, isRpcFailure, remoteOrder, ONYX_REMOTES } from './lib.mjs';
 
 test('reads env lines and strips quotes', () => {
   assert.deepEqual(loadEnv('# c\nPOLL_SEC=45\r\nKEY="a b"\nbad line\n'), { POLL_SEC: '45', KEY: 'a b' });
@@ -281,4 +281,27 @@ test('no open vote is owed outside the regular session or without one', () => {
   assert.equal(openVoteOwed(period, 900, null), false);
   assert.equal(openVoteOwed(period, 24400, false), false);
   assert.equal(openVoteOwed(null, 1100, null), false);
+});
+
+test('the bots know the official Onyx RPC and a second public one, and an env list replaces both', () => {
+  assert.deepEqual(remotesOf({}), ONYX_REMOTES);
+  assert.equal(ONYX_REMOTES.length, 2);
+  assert.deepEqual(remotesOf({ REMOTE: 'https://a:443' }), ['https://a:443', ...ONYX_REMOTES]);
+  assert.deepEqual(remotesOf({ REMOTES: 'https://a:443, https://b:443' }), ['https://a:443', 'https://b:443']);
+});
+
+test('network and RPC errors move to the next RPC and realm refusals do not', () => {
+  assert.equal(isRpcFailure('Data: unable to call RPC method abci_query, invalid status code received, 502'), true);
+  assert.equal(isRpcFailure('Post "https://rpc.onyx.testnets.gno.land:443": context deadline exceeded'), true);
+  assert.equal(isRpcFailure('The operation was aborted due to timeout'), true);
+  assert.equal(isRpcFailure('fetch failed'), true);
+  assert.equal(isRpcFailure('desk: observation is in the future'), false);
+  assert.equal(isRpcFailure('Data: unauthorized error'), false);
+});
+
+test('a bot stays on the RPC that answered and tries the first one again after a while', () => {
+  assert.deepEqual(remoteOrder(2, 0, 0, 1000, 300_000), [0, 1]);
+  assert.deepEqual(remoteOrder(2, 1, 1000, 2000, 300_000), [1, 0]);
+  assert.deepEqual(remoteOrder(2, 1, 1000, 301_000, 300_000), [0, 1]);
+  assert.deepEqual(remoteOrder(1, 0, 0, 0, 300_000), [0]);
 });

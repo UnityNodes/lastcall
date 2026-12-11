@@ -1,9 +1,28 @@
 import { spawn } from 'node:child_process';
-import { gasFeeFor, gasPriceOf } from './lib.mjs';
+import { gasFeeFor, gasPriceOf, isRpcFailure, remoteOrder } from './lib.mjs';
 
 const GAS_PRICE_EVERY_MS = 600_000;
+const PREFER_FIRST_AFTER_MS = 300_000;
 
-export function createGno({ gnokey, home, pass, key, remote, chainId, pkgpath }) {
+export function createGno({ gnokey, home, pass, key, remote, remotes, chainId, pkgpath }) {
+  const list = remotes?.length ? remotes : [remote];
+  let current = 0, switchedAt = 0;
+  const viaRemotes = async (fn) => {
+    let lastErr, failed = false;
+    for (const i of remoteOrder(list.length, current, switchedAt, Date.now(), PREFER_FIRST_AFTER_MS)) {
+      try {
+        const value = await fn(list[i]);
+        if (i !== current) console.log(new Date().toISOString(), `rpc: now using ${list[i]}`);
+        if (i !== current || failed) { current = i; switchedAt = Date.now(); }
+        return value;
+      } catch (e) {
+        if (!isRpcFailure(e.message)) throw e;
+        lastErr = e;
+        failed = true;
+      }
+    }
+    throw lastErr;
+  };
   let price = { gas: 1000, ugnot: 1 }, priceAt = 0;
   const gasPrice = async () => {
     if (Date.now() - priceAt < GAS_PRICE_EVERY_MS) return price;
@@ -11,8 +30,11 @@ export function createGno({ gnokey, home, pass, key, remote, chainId, pkgpath })
     price = gasPriceOf(await abci('auth/gasprice', '').catch(() => '')) ?? price;
     return price;
   };
-  const maketx = async (funcName, callArgs, gasWanted) => send(funcName, callArgs, gasWanted, await gasPrice());
-  const send = (funcName, callArgs, gasWanted, gp) =>
+  const maketx = async (funcName, callArgs, gasWanted) => {
+    const gp = await gasPrice();
+    return viaRemotes((remote) => send(remote, funcName, callArgs, gasWanted, gp));
+  };
+  const send = (remote, funcName, callArgs, gasWanted, gp) =>
     new Promise((resolve, reject) => {
       const args = ['maketx', 'call', '-insecure-password-stdin', '-pkgpath', pkgpath, '-func', funcName];
       for (const a of callArgs) args.push('-args', String(a));
@@ -32,7 +54,8 @@ export function createGno({ gnokey, home, pass, key, remote, chainId, pkgpath })
       p.stdin.end(pass + '\n');
     });
 
-  const abci = async (path, text) => {
+  const abci = (path, text) => viaRemotes((remote) => abciAt(remote, path, text));
+  const abciAt = async (remote, path, text) => {
     const data = Buffer.from(text).toString('base64');
     const body = { jsonrpc: '2.0', id: '1', method: 'abci_query', params: { path, data, height: '0', prove: false } };
     const r = await fetch(remote, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });

@@ -146,3 +146,18 @@ export function latestHeightOf(reply) {
   const h = reply?.data?.getTransactions?.[0]?.block_height;
   return Number.isSafeInteger(h) ? h : 0;
 }
+
+export const ONYX_REMOTES = ['https://rpc.onyx.testnets.gno.land:443', 'https://gno-onyx-rpc.bonynode.online:443'];
+
+export function remotesOf(env) {
+  const listed = env.REMOTES ? env.REMOTES.split(',') : [env.REMOTE, ...ONYX_REMOTES];
+  return [...new Set(listed.map((r) => (r || '').trim()).filter(Boolean))];
+}
+
+const RPC_FAILURE = /unable to call RPC method|unable to send request|invalid status code received|rpc: no response|aborted due to timeout|context deadline exceeded|fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|is not valid JSON|could not fetch consensus/;
+export const isRpcFailure = (message) => RPC_FAILURE.test(String(message));
+
+export function remoteOrder(count, current, switchedAt, nowMs, preferBackMs) {
+  const start = current !== 0 && nowMs - switchedAt >= preferBackMs ? 0 : current;
+  return Array.from({ length: count }, (_, i) => (start + i) % count);
+}

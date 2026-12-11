@@ -5,7 +5,7 @@
 import { deskEvents } from "./history.js";
 
 export const NET = {
-  rpc: import.meta.env.VITE_RPC || "https://rpc.onyx.testnets.gno.land",
+  rpcs: (import.meta.env.VITE_RPCS || "https://rpc.onyx.testnets.gno.land,https://gno-onyx-rpc.bonynode.online").split(",").map((r) => r.trim()).filter(Boolean),
   chainId: "onyx-1",
   desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10",
   indexer: import.meta.env.VITE_INDEXER || "https://indexer.onyx.testnets.gno.land/graphql/query",
@@ -14,7 +14,7 @@ export const NET = {
   name: "Onyx testnet",
 };
 import { MARKETS, symbolOf, knownTicker, BAND, SPOT_FEE, MAX_WAITING, refundReason } from "./markets.js";
-import { nextRpcHealth } from './rpchealth.js';
+import { nextRpcHealth, remoteOrder } from './rpchealth.js';
 export { MARKETS, symbolOf, knownTicker, BAND, SPOT_FEE, MAX_WAITING, refundReason };
 const MICRO = 1_000_000;
 const GAS = { wanted: 40_000_000, fee: 48_000 };
@@ -26,6 +26,8 @@ const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
 const unb64 = (s) => decodeURIComponent(escape(atob(s)));
 
 const RPC_TIMEOUT_MS = 12000;
+const PREFER_FIRST_AFTER_MS = 300_000;
+let rpcAt = 0, rpcSwitchedAt = 0;
 let rpcHealth = { fails: 0, down: false };
 const rpcListeners = new Set();
 export const onRpcHealth = (fn) => { rpcListeners.add(fn); fn(rpcHealth); return () => rpcListeners.delete(fn); };
@@ -39,13 +41,20 @@ function noteRpc(ok) {
 async function abci(path, data) {
   const body = { jsonrpc: "2.0", id: "1", method: "abci_query",
     params: { path, data: b64(data), height: "0", prove: false } };
-  let j;
-  try {
-    const r = await fetch(NET.rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) });
-    j = await r.json();
-  } catch (e) { noteRpc(false); throw e; }
-  noteRpc(!!j?.result?.response);
-  const resp = j?.result?.response;
+  let j = null, lastErr = null, failed = false;
+  for (const i of remoteOrder(NET.rpcs.length, rpcAt, rpcSwitchedAt, Date.now(), PREFER_FIRST_AFTER_MS)) {
+    try {
+      const r = await fetch(NET.rpcs[i], { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) });
+      const got = await r.json();
+      if (!got?.result?.response) throw new Error("rpc: no response");
+      if (i !== rpcAt || failed) { rpcAt = i; rpcSwitchedAt = Date.now(); }
+      j = got;
+      break;
+    } catch (e) { lastErr = e; failed = true; }
+  }
+  noteRpc(!!j);
+  if (!j) throw lastErr;
+  const resp = j.result.response;
   const rb = resp?.ResponseBase;
   if (!rb) throw new Error("rpc: no response");
   if (rb.Error) throw new Error(rb.Log || "query error");

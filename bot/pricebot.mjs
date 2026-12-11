@@ -19,7 +19,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { loadEnv, parseRows, oldestFirst, largestFirst, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, soloPriceOk, spendEarly, wakeForSession, openVoteOwed, nextSlot, nextQuoteAt, observationMark, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
+import { loadEnv, remotesOf, parseRows, oldestFirst, largestFirst, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, soloPriceOk, spendEarly, wakeForSession, openVoteOwed, nextSlot, nextQuoteAt, observationMark, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
 import { createGno } from './gno.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -33,7 +33,7 @@ const CFG = {
   home: ENV.GNOKEY_HOME || join(ROOT, '.gnokey'),
   passFile: ENV.GNOKEY_PASS_FILE || join(ROOT, '.gnokey.pass'),
   key: ENV.GNOKEY_KEY || 'keeper',
-  remote: ENV.REMOTE || 'https://rpc.onyx.testnets.gno.land:443',
+  remotes: remotesOf(ENV),
   chainId: ENV.CHAINID || 'onyx-1',
   pkgpath: ENV.PKGPATH || 'gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10',
   role: ENV.ROLE || 'keeper',
@@ -384,7 +384,7 @@ async function waitForCycle(every) {
   }
 }
 
-log(`${CFG.role} starting · ${CFG.primary} checked against ${CFG.primary === 'nasdaq' ? 'yahoo' : 'nasdaq'} · every ${CFG.pollSec}s open, ${CFG.pollClosedSec}s closed, ${CFG.demandSec}s on a new request · ${CFG.tickers.join(',')} · ${CFG.pkgpath}`);
+log(`${CFG.role} starting · ${CFG.primary} checked against ${CFG.primary === 'nasdaq' ? 'yahoo' : 'nasdaq'} · every ${CFG.pollSec}s open, ${CFG.pollClosedSec}s closed, ${CFG.demandSec}s on a new request · ${CFG.tickers.join(',')} · ${CFG.pkgpath} · rpc ${CFG.remotes.join(', then ')}`);
 for (;;) {
   const every = marketOpen ? CFG.pollSec : CFG.pollClosedSec;
   const { why, at } = ENV.ONCE === '1' ? { why: null, at: null } : await waitForCycle(every);

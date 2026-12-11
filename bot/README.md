@@ -61,3 +61,5 @@ less than 3 GNOT. It signs with its own key, never the realm's admin key.
 
 Environment: `DEMO_ADDR`, `GNOKEY`, `GNOKEY_HOME`, `GNOKEY_PASS_FILE`,
 `PKGPATH`, `FAUCET_URL`. See `ops/lastcall-try.service`.
+
+Every bot, the demo service, the watch and the web app read and write through the official Onyx RPC and fall back to the public BonyNode RPC (`https://gno-onyx-rpc.bonynode.online`) when it does not answer; a realm refusal never moves to the other RPC, and the official one is tried again after five minutes. `REMOTES` (comma-separated) replaces the list.

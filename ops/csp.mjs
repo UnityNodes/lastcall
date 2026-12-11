@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const SOURCES = {
   script: ["'self'", 'https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/', 'https://cdn.jsdelivr.net/npm/lenis@1.1.13/', 'https://cdn.jsdelivr.net/npm/three@0.160.0/', 'chrome-extension:', 'moz-extension:'],
-  connect: ["'self'", 'https://rpc.onyx.testnets.gno.land', 'https://indexer.onyx.testnets.gno.land'],
+  connect: ["'self'", 'https://rpc.onyx.testnets.gno.land', 'https://gno-onyx-rpc.bonynode.online', 'https://indexer.onyx.testnets.gno.land'],
 };
 
 export function inlineHashes(html) {
