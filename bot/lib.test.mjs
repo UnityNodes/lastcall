@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextQuoteAt, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly, observationMark, wakeForSession } from './lib.mjs';
+import { loadEnv, qevalString, parseRows, idsOf, oldestFirst, largestFirst, nextSlot, observedAtOf, nextQuoteAt, quoteBatch, gasFeeFor, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, requestQuery, latestHeightOf, gasPriceOf, soloPriceOk, spendEarly, observationMark, wakeForSession, openVoteOwed } from './lib.mjs';
 
 test('reads env lines and strips quotes', () => {
   assert.deepEqual(loadEnv('# c\nPOLL_SEC=45\r\nKEY="a b"\nbad line\n'), { POLL_SEC: '45', KEY: 'a b' });
@@ -267,4 +267,18 @@ test('an updater on the closed cadence wakes once the regular session it fetched
 test('without a trading period there is nothing to wake for', () => {
   assert.equal(wakeForSession(null, 1_765_377_000, 0), false);
   assert.equal(wakeForSession({}, 1_765_377_000, 0), false);
+});
+
+test('an open vote that failed is retried while the regular session runs', () => {
+  const period = { start: 1000, end: 24400 };
+  assert.equal(openVoteOwed(period, 1100, null), true);
+  assert.equal(openVoteOwed(period, 1100, false), true);
+  assert.equal(openVoteOwed(period, 1100, true), false);
+});
+
+test('no open vote is owed outside the regular session or without one', () => {
+  const period = { start: 1000, end: 24400 };
+  assert.equal(openVoteOwed(period, 900, null), false);
+  assert.equal(openVoteOwed(period, 24400, false), false);
+  assert.equal(openVoteOwed(null, 1100, null), false);
 });

@@ -19,7 +19,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { loadEnv, parseRows, oldestFirst, largestFirst, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, soloPriceOk, spendEarly, wakeForSession, nextSlot, nextQuoteAt, observationMark, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
+import { loadEnv, parseRows, oldestFirst, largestFirst, quoteBatch, qevalString, qevalInt, pageOffsets, parseUgnot, shouldTopUp, planAttempts, batchesOf, batchGas, noteResult, dropGone, checkedPrice, parseDollars, closeOnDay, nasdaqCloseDay, regularSession, soloPriceOk, spendEarly, wakeForSession, openVoteOwed, nextSlot, nextQuoteAt, observationMark, observedAtOf, requestQuery, latestHeightOf } from './lib.mjs';
 import { createGno } from './gno.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -373,6 +373,7 @@ async function waitForCycle(every) {
     stamp = (await deskStamp()) || stamp;
     if (nextQuoteAt(step - 1, stamp, every, bound) <= step) return { why: null, at: step };
     if (every > CFG.pollSec && wakeForSession(session, Math.floor(step / 1000), wokeFor)) { wokeFor = session.start; return { why: 'the regular session started', at: step }; }
+    if (every > CFG.pollSec && openVoteOwed(session, Math.floor(Date.now() / 1000), lastVote)) await vote(true);
     if (every > CFG.pollSec && (await readOpen())) { marketOpen = true; return { why: 'the market opened', at: step }; }
     if (!(await requested())) continue;
     const early = spendEarly(earlyAt, Math.floor(Date.now() / 1000), CFG.earlyPerHour);

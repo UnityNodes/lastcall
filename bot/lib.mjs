@@ -78,6 +78,9 @@ export function regularSession(period, nasdaqStatus, nowSec) {
 export const wakeForSession = (period, nowSec, wokeFor) =>
   period?.start > 0 && period.start !== wokeFor && regularSession(period, null, nowSec) === true;
 
+export const openVoteOwed = (period, nowSec, lastVote) =>
+  lastVote !== true && regularSession(period, null, nowSec) === true;
+
 export const GAS_FEE_MARGIN = 1.2;
 
 export const gasPriceOf = (raw) => {
