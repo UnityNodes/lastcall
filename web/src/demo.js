@@ -18,7 +18,7 @@ rows.forEach((b, i) => b.addEventListener('click', () => { vid.currentTime = sta
 const paint = () => {
   const on = activeChapter(starts, vid.currentTime);
   rows.forEach((b, i) => b.classList.toggle('on', i === on));
-  out.textContent = `${clock(vid.currentTime)} / ${clock(vid.duration || 97.9)}`;
+  out.textContent = `${clock(vid.currentTime)} / ${clock(vid.duration || 103.99)}`;
 };
 vid.addEventListener('timeupdate', paint);
 vid.addEventListener('loadedmetadata', paint);
