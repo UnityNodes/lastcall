@@ -8,7 +8,7 @@ The rule behind the name: **if a quote is older than ten minutes, last call has 
 
 - **Realm**: [`gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10`](https://onyx.testnets.gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10) (the gnoweb page renders markets, quote state, pending orders, market hours, the pool, the updaters and the keys)
 - **App**: https://lastcall.unitynodes.com
-- **Demo video** (1:43, chapters): https://lastcall.unitynodes.com/demo
+- **Demo video** (1:43): https://youtu.be/h_2Vh8ftELk, or with chapters at https://lastcall.unitynodes.com/demo
 - **Wallet**: [Adena](https://adena.app), or another Gno wallet that exposes `window.adena`
 - **Chain**: Onyx (`onyx-1`), RPC `https://rpc.onyx.testnets.gno.land`
 
