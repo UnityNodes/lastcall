@@ -7,16 +7,18 @@ KEY="${GNOKEY_KEY:-deploy}"
 KEY_HOME="${GNOKEY_HOME:-$ROOT/.gnokey}"
 PASS_FILE="${GNOKEY_PASS_FILE:-$ROOT/.gnokey.pass}"
 GNOKEY="${GNOKEY:-gnokey}"
-PKG="$(sed -n 's/^module = "\(.*\)"$/\1/p' "$ROOT/gno/r/lastcall/gnomod.toml")"
+PKG="${PKG:-$(sed -n 's/^module = "\(.*\)"$/\1/p' "$ROOT/gno/r/lastcall/gnomod.toml")}"
+SIMULATE="${SIMULATE:-test}"
 ADDPKG_GAS="${ADDPKG_GAS:-150000000}"
 SEED_USD="${SEED_USD:-1000000000000}"
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 find "$ROOT/gno/r/lastcall" -maxdepth 1 \( -name '*.gno' ! -name '*_test.gno' -o -name gnomod.toml \) -exec cp {} "$STAGE" \;
+sed -i "s|^module = .*|module = \"$PKG\"|" "$STAGE/gnomod.toml"
 
 tx() {
-  "$GNOKEY" maketx "$@" -broadcast -chainid "$CHAIN" -remote "$REMOTE" \
+  "$GNOKEY" maketx "$@" -broadcast -simulate "$SIMULATE" -chainid "$CHAIN" -remote "$REMOTE" \
     -insecure-password-stdin -home "$KEY_HOME" "$KEY" < "$PASS_FILE"
 }
 
@@ -25,6 +27,11 @@ fee() { echo "$(( $1 / 1000 * 12 / 10 ))ugnot"; }
 if [ "${SKIP_ADDPKG:-0}" != "1" ]; then
   echo "addpkg $PKG"
   tx addpkg -pkgpath "$PKG" -pkgdir "$STAGE" -gas-wanted "$ADDPKG_GAS" -gas-fee "$(fee "$ADDPKG_GAS")"
+fi
+
+if [ "$SIMULATE" = "only" ]; then
+  echo "simulate only: nothing was broadcast"
+  exit 0
 fi
 
 if [ "${SKIP_SEED:-0}" != "1" ]; then
