@@ -285,7 +285,7 @@ test('no open vote is owed outside the regular session or without one', () => {
 
 test('the bots know the official Onyx RPC and a second public one, and an env list replaces both', () => {
   assert.deepEqual(remotesOf({}), ONYX_REMOTES);
-  assert.equal(ONYX_REMOTES.length, 2);
+  assert.equal(ONYX_REMOTES.length, 3);
   assert.deepEqual(remotesOf({ REMOTE: 'https://a:443' }), ['https://a:443', ...ONYX_REMOTES]);
   assert.deepEqual(remotesOf({ REMOTES: 'https://a:443, https://b:443' }), ['https://a:443', 'https://b:443']);
 });

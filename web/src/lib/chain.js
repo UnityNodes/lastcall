@@ -5,7 +5,7 @@
 import { deskEvents } from "./history.js";
 
 export const NET = {
-  rpcs: (import.meta.env.VITE_RPCS || "https://rpc.onyx.testnets.gno.land,https://gno-onyx-rpc.bonynode.online").split(",").map((r) => r.trim()).filter(Boolean),
+  rpcs: (import.meta.env.VITE_RPCS || "https://rpc.onyx.testnets.gno.land,https://onyx.rpc.onbloc.xyz,https://gno-onyx-rpc.bonynode.online").split(",").map((r) => r.trim()).filter(Boolean),
   chainId: "onyx-1",
   desk: "gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10",
   indexer: import.meta.env.VITE_INDEXER || "https://indexer.onyx.testnets.gno.land/graphql/query",

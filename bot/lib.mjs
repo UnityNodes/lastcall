@@ -147,7 +147,7 @@ export function latestHeightOf(reply) {
   return Number.isSafeInteger(h) ? h : 0;
 }
 
-export const ONYX_REMOTES = ['https://rpc.onyx.testnets.gno.land:443', 'https://gno-onyx-rpc.bonynode.online:443'];
+export const ONYX_REMOTES = ['https://rpc.onyx.testnets.gno.land:443', 'https://onyx.rpc.onbloc.xyz:443', 'https://gno-onyx-rpc.bonynode.online:443'];
 
 export function remotesOf(env) {
   const listed = env.REMOTES ? env.REMOTES.split(',') : [env.REMOTE, ...ONYX_REMOTES];
