@@ -6,7 +6,8 @@ Spot, perpetuals, limit orders and a fee pool for five synthetic stocks (sNVDA, 
 
 The rule behind the name: **if a quote is older than ten minutes, last call has passed.** The realm itself refuses every trade that moves value against it. A dead updater or a dead price source stops the desk instead of leaving it trading on old numbers. And no trade fills on a price its sender could already see: orders and closes wait in the realm for the next price. The one exception is a small perp opened while the US market is closed, which fills on the official close everyone knows: the desk takes at most $2,500 of those per account and $25,000 in all on each side of a market, and a position that was open at the close leaves only on the first price after the open.
 
-- **Realm**: [`gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10`](https://onyx.testnets.gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10) (the gnoweb page renders markets, quote state, pending orders, market hours, the pool, the updaters and the keys)
+- **Mainnet realm** (gnoland-1): [`gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall`](https://gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall), the same code, priced by two updater keys that must both agree, every ten minutes while the US market is open and hourly while it is closed; the app and the demo wallet run on Onyx
+- **Realm** (Onyx testnet): [`gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10`](https://onyx.testnets.gno.land/r/g1p8v5lkq5mqp7r8h8stcv4fgrwrx3zupvww9m85/lastcall/v10) (the gnoweb page renders markets, quote state, pending orders, market hours, the pool, the updaters and the keys)
 - **App**: https://lastcall.unitynodes.com
 - **Demo video** (1:43): https://youtu.be/h_2Vh8ftELk, or with chapters at https://lastcall.unitynodes.com/demo
 - **Wallet**: [Adena](https://adena.app), or another Gno wallet that exposes `window.adena`
